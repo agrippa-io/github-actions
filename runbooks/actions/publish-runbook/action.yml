@@ -1,0 +1,107 @@
+name: Publish run book
+description: >
+  Lint a repo's runbook.yaml and the procedure markdown it points at with the
+  same rules node-service-runbooks applies (the agrippa-runbook CLI, vendored
+  here as one bundle), annotating every issue on the file and line. On a push
+  to develop / main, publish it to the Run Book service (runbooks-0) with
+  PUT /sources/:key/versions/:version. 201 (published) and 200 (same content
+  already published) both succeed; 409 and 422 fail the step. With no api-url
+  or no runbooks:publish credentials, publishing is skipped with a notice and
+  the step succeeds.
+
+inputs:
+  path:
+    description: 'Directory holding runbook.yaml, or the manifest file, relative to working-directory.'
+    required: false
+    default: '.'
+  mode:
+    description: 'auto (lint on pull requests, lint + publish on a push to develop or main), lint, or publish.'
+    required: false
+    default: auto
+  api-url:
+    description: 'Run Book API base URL, e.g. https://api.example.com/runbooks/v1. Empty skips publishing.'
+    required: false
+    default: ''
+  token:
+    description: 'Client-credentials access token with the runbooks:publish scope. Leave empty to fetch one with token-url, client-id and client-secret.'
+    required: false
+    default: ''
+  token-url:
+    description: 'OIDC token endpoint for the client-credentials grant (used when token is empty).'
+    required: false
+    default: ''
+  client-id:
+    description: 'OIDC client id of the runbooks-publish client.'
+    required: false
+    default: ''
+  client-secret:
+    description: 'OIDC client secret of the runbooks-publish client.'
+    required: false
+    default: ''
+  version:
+    description: 'Version label. Defaults to the package.json version plus the short sha, e.g. 1.4.0+abc1234.'
+    required: false
+    default: ''
+  runbook-space-key:
+    description: 'Platform run book space key, used on the first publish of a source.'
+    required: false
+    default: platform
+  runbook-space-id:
+    description: 'Run book space id (instead of runbook-space-key).'
+    required: false
+    default: ''
+  working-directory:
+    description: 'Directory holding package.json and the run book.'
+    required: false
+    default: '.'
+  node-version:
+    description: 'Node version to set up for the CLI. Empty uses the node already on the runner.'
+    required: false
+    default: '20'
+  dry-run:
+    description: 'true lints and prints the request, sends nothing.'
+    required: false
+    default: 'false'
+
+outputs:
+  outcome:
+    description: 'linted, created, unchanged, skipped or dry-run.'
+    value: ${{ steps.run.outputs.outcome }}
+  version:
+    description: 'The version label (when publishing).'
+    value: ${{ steps.run.outputs.version }}
+  status:
+    description: 'HTTP status of the publish call (empty when nothing was sent).'
+    value: ${{ steps.run.outputs.status }}
+  errors:
+    description: 'Number of lint errors.'
+    value: ${{ steps.run.outputs.errors }}
+  warnings:
+    description: 'Number of lint warnings.'
+    value: ${{ steps.run.outputs.warnings }}
+
+runs:
+  using: composite
+  steps:
+    - if: ${{ inputs.node-version != '' }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        RUNBOOK_PATH: ${{ inputs.path }}
+        RUNBOOK_MODE: ${{ inputs.mode }}
+        RUNBOOKS_API_URL: ${{ inputs.api-url }}
+        RUNBOOKS_TOKEN: ${{ inputs.token }}
+        RUNBOOKS_TOKEN_URL: ${{ inputs.token-url }}
+        RUNBOOKS_CLIENT_ID: ${{ inputs.client-id }}
+        RUNBOOKS_CLIENT_SECRET: ${{ inputs.client-secret }}
+        RUNBOOK_VERSION: ${{ inputs.version }}
+        RUNBOOK_SPACE_KEY: ${{ inputs.runbook-space-key }}
+        RUNBOOK_SPACE_ID: ${{ inputs.runbook-space-id }}
+        RUNBOOK_ANNOTATION_ROOT: ${{ inputs.working-directory }}
+        RUNBOOK_DRY_RUN: ${{ inputs.dry-run }}
+      run: '"$GITHUB_ACTION_PATH/publish.sh"'

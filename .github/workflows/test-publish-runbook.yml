@@ -1,0 +1,85 @@
+name: test-publish-runbook
+
+# Tests for runbooks/actions/publish-runbook (runbooks-0 2.7): shellcheck, the
+# vendored CLI bundle matches CLI_SOURCE, publish.sh against a local stub Run
+# Book API, then the composite action itself so the input → env mapping, the
+# lint annotations and the skip-without-credentials path are exercised.
+
+on:
+  pull_request:
+    paths: ['runbooks/**', '.github/workflows/test-publish-runbook.yml']
+  push:
+    branches: [main]
+    paths: ['runbooks/**', '.github/workflows/test-publish-runbook.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: publish-runbook
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: shellcheck
+        run: shellcheck runbooks/actions/publish-runbook/publish.sh runbooks/actions/publish-runbook/build-cli.sh runbooks/actions/publish-runbook/test/run.sh
+
+      - name: Vendored CLI matches CLI_SOURCE
+        run: runbooks/actions/publish-runbook/build-cli.sh --verify
+
+      - name: Script tests (stub API)
+        run: bash runbooks/actions/publish-runbook/test/run.sh
+
+      - name: Action, pull request (lint)
+        id: lint
+        uses: ./runbooks/actions/publish-runbook
+        with:
+          working-directory: runbooks/actions/publish-runbook/test/fixtures/clean
+          mode: lint
+          node-version: ''
+
+      - name: Action, publish without credentials (skipped)
+        id: skip
+        uses: ./runbooks/actions/publish-runbook
+        with:
+          working-directory: runbooks/actions/publish-runbook/test/fixtures/clean
+          mode: publish
+          api-url: http://127.0.0.1:1/runbooks/v1
+
+      - name: Action, publish (dry run)
+        id: dry
+        uses: ./runbooks/actions/publish-runbook
+        with:
+          working-directory: runbooks/actions/publish-runbook/test/fixtures/clean
+          mode: publish
+          dry-run: 'true'
+
+      - name: Action, lint errors
+        id: broken
+        continue-on-error: true
+        uses: ./runbooks/actions/publish-runbook
+        with:
+          working-directory: runbooks/actions/publish-runbook/test/fixtures
+          path: broken
+
+      - name: Check outputs
+        env:
+          LINT: ${{ steps.lint.outputs.outcome }}
+          LINT_WARNINGS: ${{ steps.lint.outputs.warnings }}
+          SKIP: ${{ steps.skip.outputs.outcome }}
+          DRY: ${{ steps.dry.outputs.outcome }}
+          DRY_VERSION: ${{ steps.dry.outputs.version }}
+          BROKEN: ${{ steps.broken.outcome }}
+          BROKEN_ERRORS: ${{ steps.broken.outputs.errors }}
+        run: |
+          [ "$LINT" = linted ] && [ "$LINT_WARNINGS" = 1 ] || { echo "lint: $LINT / $LINT_WARNINGS"; exit 1; }
+          [ "$SKIP" = skipped ] || { echo "skip: $SKIP"; exit 1; }
+          [ "$DRY" = dry-run ] || { echo "dry: $DRY"; exit 1; }
+          case "$DRY_VERSION" in "1.2.3+${GITHUB_SHA:0:7}") ;; *) echo "version=$DRY_VERSION"; exit 1 ;; esac
+          [ "$BROKEN" = failure ] && [ "$BROKEN_ERRORS" = 2 ] || { echo "broken: $BROKEN / $BROKEN_ERRORS"; exit 1; }

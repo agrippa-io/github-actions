@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Tests for publish.sh (runbooks-0 2.7) with the vendored agrippa-runbook CLI
+# against a local stub Run Book API (node + python3 + jq + curl).
+# shellcheck disable=SC2015 # `check && pass || fail`: pass only echoes, never fails
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$HERE/../publish.sh"
+WORK="$(mktemp -d)"
+PORT="${PORT:-18747}"
+LOG="$WORK/requests.log"
+: > "$LOG"
+python3 "$HERE/stub_server.py" "$PORT" "$LOG" &
+STUB=$!
+trap 'kill $STUB 2>/dev/null; wait $STUB 2>/dev/null; rm -rf "$WORK"' EXIT
+for _ in $(seq 1 50); do curl -s "http://127.0.0.1:$PORT" > /dev/null 2>&1 && break; sleep 0.1; done
+
+cp -R "$HERE/fixtures/clean" "$WORK/repo"
+cp -R "$HERE/fixtures/broken" "$WORK/broken"
+cd "$WORK/repo" || exit 1
+API="http://127.0.0.1:$PORT/runbooks/v1/"
+
+fails=0
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1"; sed 's/^/    | /' "$WORK/stdout" "$WORK/stderr"; fails=$((fails + 1)); }
+run() { : > "$WORK/out"; env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$WORK/out" "$@" "$SCRIPT" > "$WORK/stdout" 2> "$WORK/stderr"; }
+output() { grep "^$1=" "$WORK/out" | tail -1 | cut -d= -f2-; }
+requests() { wc -l < "$LOG" | tr -d ' '; }
+last() { tail -1 "$LOG" | jq -r "$1"; }
+PUSH=(RUNBOOK_EVENT=push RUNBOOK_REF_NAME=develop RUNBOOK_GIT_SHA=abcdef0123456789)
+
+# --- lint ---------------------------------------------------------------
+n=$(requests)
+run RUNBOOK_EVENT=pull_request RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token \
+  && [ "$(output outcome)" = linted ] && [ "$(output errors)" = 0 ] && [ "$(output warnings)" = 1 ] \
+  && grep -qF '::warning file=runbook.yaml,title=procedure-unused::procedures.1.id: procedure "spare" is not used' "$WORK/stdout" \
+  && [ "$(requests)" = "$n" ] \
+  && pass "pull request (auto): lint only, warning annotated, nothing sent" || fail "pull request lint"
+
+if run RUNBOOK_PATH="$WORK/broken" "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token; then fail "lint errors should fail"; else
+  grep -qF "::error file=$WORK/broken/docs/triage.md,line=3,title=link-resolves::link \"missing.md\" does not resolve" "$WORK/stdout" \
+    && grep -qF "::error file=$WORK/broken/runbook.yaml,title=procedure-file-exists::procedures.1.path: procedure file" "$WORK/stdout" \
+    && grep -q "2 lint error(s), 1 warning(s)" "$WORK/stderr" && [ "$(output errors)" = 2 ] && [ "$(output outcome)" = "" ] \
+    && [ "$(requests)" = "$n" ] \
+    && pass "lint errors: file/line annotations, step fails, nothing published" || fail "lint error annotations"
+fi
+
+mkdir -p "$WORK/mono/services/demo" && cp -R "$WORK/broken" "$WORK/mono/services/demo/ops"
+if (cd "$WORK/mono/services/demo" && run RUNBOOK_PATH=ops/runbook.yaml RUNBOOK_ANNOTATION_ROOT=services/demo/); then fail "subdir lint should fail"; else
+  grep -qF '::error file=services/demo/ops/docs/triage.md,line=3,title=link-resolves::' "$WORK/stdout" \
+    && grep -qF '::error file=services/demo/ops/runbook.yaml,title=procedure-file-exists::' "$WORK/stdout" \
+    && pass "manifest file path + working directory: annotation paths are repo-relative" || fail "annotation root"
+fi
+
+run RUNBOOK_MODE=lint "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = linted ] && [ "$(requests)" = "$n" ] \
+  && pass "mode lint on a push to develop: lint only" || fail "mode lint"
+
+run RUNBOOK_EVENT=push RUNBOOK_REF_NAME=feature/x RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = linted ] \
+  && pass "push to another branch (auto): lint only" || fail "feature push"
+
+# --- publish ------------------------------------------------------------
+run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token \
+  && [ "$(output outcome)" = created ] && [ "$(output status)" = 201 ] && [ "$(output version)" = 1.2.3+abcdef0 ] \
+  && [ "$(last .path)" = /runbooks/v1/sources/node-demo/versions/1.2.3%2Babcdef0 ] \
+  && [ "$(last .auth)" = "Bearer good-token" ] \
+  && [ "$(last '.keys | join(",")')" = "bundle,gitSha,manifest,runbookSpaceKey" ] \
+  && [ "$(last '.body | [.runbookSpaceKey, .gitSha] | join(",")')" = "platform,abcdef0123456789" ] \
+  && [ "$(last .manifestKey)" = node-demo ] \
+  && [ "$(last '.bundle | join(",")')" = "docs/runbooks/down.md,docs/runbooks/spare.md" ] \
+  && grep -q "published node-demo@1.2.3+abcdef0 (2 procedure file(s))" "$WORK/stdout" \
+  && pass "push to develop (auto): lint, then PUT <version>+<sha>, manifest + every procedure" || fail "develop publish"
+
+run "${PUSH[@]}" RUNBOOK_REF_NAME=main RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = unchanged ] && [ "$(output status)" = 200 ] \
+  && pass "push to main, same content again: 200 unchanged succeeds" || fail "re-publish"
+
+echo "Changed." >> docs/runbooks/spare.md
+if run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token; then fail "409 should fail"; else
+  grep -q "bump the version" "$WORK/stderr" && [ "$(output status)" = 409 ] && pass "changed content, same version: 409 fails with a hint" || fail "409 message"
+fi
+
+run RUNBOOK_MODE=publish RUNBOOK_EVENT=pull_request RUNBOOK_VERSION=2.0.0 RUNBOOK_GIT_SHA=not-a-sha \
+  RUNBOOK_SPACE_ID=11111111-1111-1111-1111-111111111111 RUNBOOKS_API_URL="$API" \
+  RUNBOOKS_TOKEN_URL="http://127.0.0.1:$PORT/token" RUNBOOKS_CLIENT_ID=ci RUNBOOKS_CLIENT_SECRET=s \
+  && [ "$(last .auth)" = "Bearer fetched-token" ] && [ "$(last .path)" = /runbooks/v1/sources/node-demo/versions/2.0.0 ] \
+  && [ "$(last '.keys | join(",")')" = "bundle,manifest,runbookSpaceId" ] \
+  && grep -q '::add-mask::fetched-token' "$WORK/stdout" \
+  && pass "mode publish: client-credentials token (masked), explicit version, space id, no bad sha" || fail "client credentials"
+
+if run "${PUSH[@]}" RUNBOOK_VERSION=2.0.1 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN_URL="http://127.0.0.1:$PORT/nope" RUNBOOKS_CLIENT_ID=ci RUNBOOKS_CLIENT_SECRET=s; then fail "bad token url should fail"; else
+  grep -q "could not fetch a token" "$WORK/stderr" && pass "token endpoint refuses: clear error" || fail "token url message"
+fi
+
+if run "${PUSH[@]}" RUNBOOK_VERSION=3.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=bad; then fail "401 should fail"; else
+  grep -q "answered 401" "$WORK/stderr" && pass "401 fails" || fail "401 message"
+fi
+
+# --- skipped: no URL or no credentials (the runbooks-publish client is a user gate) ---
+n=$(requests)
+run "${PUSH[@]}" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = skipped ] \
+  && grep -q '::notice::publish-runbook: not published: no api-url. Lint passed; node-demo@1.2.3+abcdef0' "$WORK/stdout" \
+  && [ "$(requests)" = "$n" ] && pass "no api-url: notice, skipped, succeeds" || fail "skip without url"
+run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN_URL="http://127.0.0.1:$PORT/token" RUNBOOKS_CLIENT_ID=ci \
+  && [ "$(output outcome)" = skipped ] && grep -q 'not published: no runbooks:publish credentials (token, or token-url + client-id + client-secret)\. Lint passed' "$WORK/stdout" \
+  && [ "$(requests)" = "$n" ] && pass "no client secret: notice, skipped, succeeds" || fail "skip without credentials"
+
+run "${PUSH[@]}" RUNBOOK_DRY_RUN=true RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = dry-run ] \
+  && grep -qx "publish-runbook (dry run): PUT http://127.0.0.1:$PORT/runbooks/v1/sources/node-demo/versions/1.2.3%2Babcdef0" "$WORK/stdout" \
+  && grep -q '"docs/runbooks/down.md": "<' "$WORK/stdout" && [ "$(requests)" = "$n" ] \
+  && pass "dry run: prints the request, sends nothing" || fail "dry run"
+run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && grep -qxF "publish-runbook (dry run): PUT <api-url>/sources/node-demo/versions/1.2.3+abcdef0" "$WORK/stdout" \
+  && pass "dry run without an api-url" || fail "dry run without url"
+
+# --- server answers -------------------------------------------------------
+cp -R "$WORK/repo" "$WORK/lint422" && echo "SERVER_LINT" >> "$WORK/lint422/docs/runbooks/down.md"
+if (cd "$WORK/lint422" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "422 should fail"; else
+  grep -qF '::error file=docs/runbooks/down.md,line=3,title=link-resolves::link "x.md" does not resolve' "$WORK/stdout" \
+    && grep -q "refused (422)" "$WORK/stderr" && pass "422: server lint issues annotated, step fails" || fail "422 issues"
+fi
+cp -R "$WORK/repo" "$WORK/plain422" && echo "SERVER_PLAIN" >> "$WORK/plain422/docs/runbooks/down.md"
+if (cd "$WORK/plain422" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "plain 422 should fail"; else
+  grep -q unprocessable "$WORK/stderr" && pass "422 without issues: body printed" || fail "plain 422"
+fi
+cp -R "$WORK/repo" "$WORK/boom" && sed -i.bak 's/^key: node-demo/key: boom/' "$WORK/boom/runbook.yaml"
+if (cd "$WORK/boom" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "500 should fail"; else
+  grep -q "answered 500" "$WORK/stderr" && pass "5xx fails" || fail "5xx message"
+fi
+
+# --- input errors -----------------------------------------------------------
+if run RUNBOOK_MODE=sometimes; then fail "bad mode should fail"; else grep -q "mode must be auto, lint or publish" "$WORK/stderr" && pass "bad mode" || fail "bad mode message"; fi
+if run RUNBOOK_PATH=nowhere; then fail "missing manifest should fail"; else grep -q "manifest not found: nowhere$" "$WORK/stderr" && pass "missing manifest" || fail "missing manifest message"; fi
+if run RUNBOOK_CLI=/nope/cli.cjs; then fail "missing CLI should fail"; else grep -q "CLI not found" "$WORK/stderr" && pass "missing CLI" || fail "missing CLI message"; fi
+if run "${PUSH[@]}" RUNBOOK_VERSION='bad version' RUNBOOKS_TOKEN=good-token; then fail "bad version should fail"; else grep -q "version label is not valid" "$WORK/stderr" && pass "invalid version label" || fail "bad version message"; fi
+mkdir -p "$WORK/nopkg" && cp -R "$WORK/repo/runbook.yaml" "$WORK/repo/docs" "$WORK/nopkg/"
+if (cd "$WORK/nopkg" && run "${PUSH[@]}" RUNBOOKS_TOKEN=good-token); then fail "no version should fail"; else grep -q "version is required" "$WORK/stderr" && pass "no package.json and no version" || fail "no version message"; fi
+(cd "$WORK/nopkg" && run "${PUSH[@]}" RUNBOOK_GIT_SHA='' RUNBOOK_VERSION=9.9.9 RUNBOOK_DRY_RUN=true) && [ "$(output version)" = 9.9.9 ] \
+  && pass "explicit version without a sha" || fail "explicit version"
+
+# A CLI that crashes (exit 2), or lints clean but cannot build the payload:
+# shell scripts, run by a `node` on PATH that hands them to bash.
+cat > "$WORK/crash.cjs" <<'SH'
+echo "agrippa-runbook: boom" >&2; exit 2
+SH
+cat > "$WORK/nopayload.cjs" <<'SH'
+if [ "$1" = lint ]; then echo '{"ok":true,"errors":0,"warnings":0,"issues":[]}'; exit 0; fi
+echo "agrippa-runbook payload: procedure file docs/x.md not found" >&2; exit 1
+SH
+mkdir -p "$WORK/bin" && printf '#!/usr/bin/env bash\nexec bash "$@"\n' > "$WORK/bin/node" && chmod +x "$WORK/bin/node"
+if PATH="$WORK/bin:$PATH" run RUNBOOK_CLI="$WORK/crash.cjs"; then fail "CLI crash should fail"; else
+  grep -q "agrippa-runbook: boom" "$WORK/stderr" && grep -q "lint failed (exit 2)" "$WORK/stderr" && pass "CLI exit 2: stderr shown, step fails" || fail "CLI crash message"
+fi
+if PATH="$WORK/bin:$PATH" run RUNBOOK_CLI="$WORK/nopayload.cjs" "${PUSH[@]}" RUNBOOKS_TOKEN=good-token; then fail "payload failure should fail"; else
+  grep -q "docs/x.md not found" "$WORK/stderr" && grep -q "could not build the publish body" "$WORK/stderr" && pass "payload failure: stderr shown, step fails" || fail "payload message"
+fi
+
+echo
+if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
+echo "all publish-runbook tests passed"

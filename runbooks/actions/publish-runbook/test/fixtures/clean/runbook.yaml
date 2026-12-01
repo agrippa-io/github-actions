@@ -1,0 +1,14 @@
+# A minimal run book for the publish-runbook tests (runbooks-0 2.7).
+version: 1
+key: node-demo
+kind: service
+name: Demo service
+owner: { team: platform }
+alerts:
+  - name: Down
+    severity: critical
+    source: { type: expression, datasource: prometheus, expression: 'up == 0' }
+    procedure: down
+procedures:
+  - { id: down, title: Down, path: docs/runbooks/down.md }
+  - { id: spare, title: Spare, path: docs/runbooks/spare.md }
