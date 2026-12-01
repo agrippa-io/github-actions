@@ -1,0 +1,14 @@
+# A run book with lint errors for the publish-runbook tests.
+version: 1
+key: node-broken
+kind: service
+name: Broken service
+owner: { team: platform }
+alerts:
+  - name: Down
+    severity: critical
+    source: { type: expression, datasource: prometheus, expression: 'up == 0' }
+    procedure: triage
+procedures:
+  - { id: triage, title: Triage, path: docs/triage.md }
+  - { id: gone, title: Gone, path: docs/gone.md }
