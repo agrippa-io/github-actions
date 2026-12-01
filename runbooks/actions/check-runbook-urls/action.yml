@@ -1,0 +1,52 @@
+name: check-runbook-urls
+description: >-
+  Fails when a provisioned Grafana alert rule lacks its generated runbook_url
+  (runbooks-0 4.3): runs `agrippa-runbook annotate --check` (the CLI vendored
+  in ../publish-runbook) and annotates each rule. For repos without a
+  runbook.yaml (publish-runbook's lint already applies the same rule,
+  alert-has-runbook-url) and for agrippa-stack's helm alerting files.
+
+inputs:
+  paths:
+    description: >-
+      Space-separated directories or YAML files, relative to working-directory.
+      A directory means its grafana/provisioning/alerting/*.yaml (plus the files
+      its runbook.yaml alerts name).
+    required: false
+    default: '.'
+  source:
+    description: >-
+      The run book source key the rules belong to (usually the repo name).
+      Empty takes runbook.yaml's key; required when there is none.
+    required: false
+    default: ''
+  working-directory:
+    description: Directory the paths are relative to.
+    required: false
+    default: '.'
+  node-version:
+    description: 'Node version to set up for the CLI. Empty uses the node already on the runner.'
+    required: false
+    default: '20'
+
+outputs:
+  problems:
+    description: Number of rules entries that are missing or wrong.
+    value: ${{ steps.check.outputs.problems }}
+
+runs:
+  using: composite
+  steps:
+    - if: ${{ inputs.node-version != '' }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CHECK_PATHS: ${{ inputs.paths }}
+        CHECK_SOURCE: ${{ inputs.source }}
+        CHECK_ANNOTATION_ROOT: ${{ inputs.working-directory }}
+      run: '"$GITHUB_ACTION_PATH/check.sh"'

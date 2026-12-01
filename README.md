@@ -18,7 +18,7 @@ github-actions/
 ├── aws/              # (Reserved) AWS/ECR/IAM-related actions and jobs
 ├── docs/             # Docs platform actions (publish-docs, sdk-contract-stack, sdk-release-plan)
 ├── cost/             # Cost Planner actions (cost-inventory) — see cost/README.md
-├── runbooks/         # Run Book actions (publish-runbook) — see runbooks/README.md
+├── runbooks/         # Run Book actions (publish-runbook, check-runbook-urls) — see runbooks/README.md
 ├── security/         # Secret scanning (gitleaks) — see security/README.md
 ├── images/           # Container image workflow docs (image-build.yml)
 ├── test/fixtures/    # Fixtures for the self-test workflows
@@ -72,7 +72,7 @@ See [`npm/README.md`](./npm/README.md) for the action reference,
 [`cost/README.md`](./cost/README.md) for `cost-inventory.yml` (sync the
 Cost Planner's inventory on push, opt-in), [`runbooks/README.md`](./runbooks/README.md)
 for `publish-runbook` (lint a repo's `runbook.yaml` on PRs, publish it to the
-Run Book service on merge), [`images/README.md`](./images/README.md) for `image-build.yml` (multi-arch
+Run Book service on merge) and `check-runbook-urls` (every Grafana alert rule has its generated `runbook_url`), [`images/README.md`](./images/README.md) for `image-build.yml` (multi-arch
 build, Trivy, cosign, push by digest, GitOps dispatch), and
 [`MIGRATION.md`](./MIGRATION.md) for the per-consumer playbook (how to
 wire ci.yml + release.yml in a new repo by archetype: npm package /

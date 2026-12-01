@@ -28,13 +28,16 @@ jobs:
           node-version: '20'
 
       - name: shellcheck
-        run: shellcheck runbooks/actions/publish-runbook/publish.sh runbooks/actions/publish-runbook/build-cli.sh runbooks/actions/publish-runbook/test/run.sh
+        run: shellcheck runbooks/actions/publish-runbook/publish.sh runbooks/actions/publish-runbook/build-cli.sh runbooks/actions/publish-runbook/test/run.sh runbooks/actions/check-runbook-urls/check.sh runbooks/actions/check-runbook-urls/test/run.sh
 
       - name: Vendored CLI matches CLI_SOURCE
         run: runbooks/actions/publish-runbook/build-cli.sh --verify
 
       - name: Script tests (stub API)
         run: bash runbooks/actions/publish-runbook/test/run.sh
+
+      - name: check-runbook-urls script tests
+        run: bash runbooks/actions/check-runbook-urls/test/run.sh
 
       - name: Action, pull request (lint)
         id: lint
@@ -68,6 +71,25 @@ jobs:
           working-directory: runbooks/actions/publish-runbook/test/fixtures
           path: broken
 
+      - name: check-runbook-urls, annotated rules
+        id: urls
+        uses: ./runbooks/actions/check-runbook-urls
+        with:
+          working-directory: runbooks/actions/check-runbook-urls/test/fixtures
+          paths: annotated
+          source: node-demo
+          node-version: ''
+
+      - name: check-runbook-urls, stale rules
+        id: stale
+        continue-on-error: true
+        uses: ./runbooks/actions/check-runbook-urls
+        with:
+          working-directory: runbooks/actions/check-runbook-urls/test/fixtures
+          paths: stale
+          source: node-demo
+          node-version: ''
+
       - name: Check outputs
         env:
           LINT: ${{ steps.lint.outputs.outcome }}
@@ -77,9 +99,14 @@ jobs:
           DRY_VERSION: ${{ steps.dry.outputs.version }}
           BROKEN: ${{ steps.broken.outcome }}
           BROKEN_ERRORS: ${{ steps.broken.outputs.errors }}
+          URLS: ${{ steps.urls.outputs.problems }}
+          STALE: ${{ steps.stale.outcome }}
+          STALE_PROBLEMS: ${{ steps.stale.outputs.problems }}
         run: |
           [ "$LINT" = linted ] && [ "$LINT_WARNINGS" = 1 ] || { echo "lint: $LINT / $LINT_WARNINGS"; exit 1; }
           [ "$SKIP" = skipped ] || { echo "skip: $SKIP"; exit 1; }
           [ "$DRY" = dry-run ] || { echo "dry: $DRY"; exit 1; }
           case "$DRY_VERSION" in "1.2.3+${GITHUB_SHA:0:7}") ;; *) echo "version=$DRY_VERSION"; exit 1 ;; esac
           [ "$BROKEN" = failure ] && [ "$BROKEN_ERRORS" = 2 ] || { echo "broken: $BROKEN / $BROKEN_ERRORS"; exit 1; }
+          [ "$URLS" = 0 ] || { echo "urls: $URLS"; exit 1; }
+          [ "$STALE" = failure ] && [ "$STALE_PROBLEMS" = 3 ] || { echo "stale: $STALE / $STALE_PROBLEMS"; exit 1; }

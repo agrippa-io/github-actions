@@ -1,0 +1,15 @@
+# The same rule, annotated by `agrippa-runbook annotate --source node-demo`.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: service-slos
+    folder: Agrippa
+    rules:
+      - uid: availability-drop
+        title: Drop in Availability
+        labels:
+          severity: critical
+          runbook_source: node-demo
+          runbook_base_url: ${RUNBOOKS_PUBLIC_URL}
+        annotations:
+          runbook_url: '{{ index $labels "runbook_base_url" }}/runbooks/v1/alerts/availability-drop/runbook?source=node-demo'

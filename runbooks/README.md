@@ -46,6 +46,12 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
 `::notice::`, sets outcome `skipped` and succeeds. Until the `runbooks-publish`
 OIDC client exists in an environment, merges lint and skip.
 
+Since v1.19.0 (runbooks-0 4.3) lint also applies `alert-has-runbook-url`: every
+rule in `grafana/provisioning/alerting/*.yaml` must carry the generated
+`runbook_source` / `runbook_base_url` labels and `runbook_url` (see
+[`check-runbook-urls`](#check-runbook-urls-every-alert-rule-has-its-runbook_url)).
+Run `agrippa-runbook annotate` before bumping to v1.19.0.
+
 ### Wire a repo
 
 ```yaml
@@ -116,8 +122,9 @@ to npm, so there is no 2FA gate.
 | `build-cli.sh --check [repo-dir]` | rebuild `CLI_SOURCE`'s commit and fail if the vendored bundle differs (the build is reproducible) |
 | `build-cli.sh --verify` | offline: the bundle's sha256 and banner match `CLI_SOURCE`. CI runs this |
 
-The CLI has two commands: `lint [dir] --format json`, used for the annotations,
-and `payload [dir]`, which gives the `manifest` and `bundle` for the PUT. See
+The CLI has three commands: `lint [dir] --format json`, used for the annotations,
+`payload [dir]`, which gives the `manifest` and `bundle` for the PUT, and
+`annotate [targets] [--source key] [--check]` (4.3), which `check-runbook-urls` runs. See
 node-service-runbooks `src/cli/agrippaRunbook/README.md`.
 
 ### Tests
@@ -126,6 +133,58 @@ node-service-runbooks `src/cli/agrippaRunbook/README.md`.
   bundle against a stub Run Book API (`test/stub_server.py`). It covers lint
   annotations, the auto mode, every server answer, the skip path, dry runs and
   input errors.
+- `runbooks/actions/check-runbook-urls/test/run.sh` runs `check.sh` with the
+  vendored CLI over annotated and stale fixtures: annotations, outputs, a
+  foreign source key and the missing-key usage error.
 - `.github/workflows/test-publish-runbook.yml` runs shellcheck,
-  `build-cli.sh --verify`, `run.sh` and the composite action itself: lint,
-  skipped, dry run, and lint errors.
+  `build-cli.sh --verify`, both `run.sh` scripts and the composite actions
+  themselves: lint, skipped, dry run, lint errors, annotated and stale rules.
+
+## `check-runbook-urls`: every alert rule has its runbook_url
+
+Every provisioned Grafana alert rule carries a generated `runbook_url`
+(runbooks-0 4.3; node-service-runbooks `src/lib/alertRunbookUrl`):
+
+```yaml
+labels:
+  runbook_source: <source key>
+  runbook_base_url: ${RUNBOOKS_PUBLIC_URL}   # Grafana expands labels, not annotations
+annotations:
+  runbook_url: '{{ index $labels "runbook_base_url" }}/runbooks/v1/alerts/<uid>/runbook?source=<source key>'
+```
+
+The link opens the rule's procedure through the Run Book service's redirect,
+and the base URL comes from the Grafana container's `RUNBOOKS_PUBLIC_URL` in
+each environment. This action runs the vendored CLI's
+`agrippa-runbook annotate --check` and fails with one `::error` annotation per
+missing or wrong entry. Use it where `publish-runbook` does not lint: repos with
+no `runbook.yaml` yet, and agrippa-stack's helm alerting files.
+
+| Input | Default | What |
+|---|---|---|
+| `paths` | `.` | space-separated directories (their `grafana/provisioning/alerting/*.yaml`) or YAML files, relative to `working-directory` |
+| `source` | runbook.yaml's `key` | the source key the rules belong to (required without a `runbook.yaml`) |
+| `working-directory` | `.` | |
+| `node-version` | `20` | empty uses the runner's node |
+
+Output: `problems`, the number of missing or wrong entries.
+
+```yaml
+# .github/workflows/ci.yml
+  runbook-urls:
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/runbooks/actions/check-runbook-urls@v1.19.0
+        with:
+          source: node-service-billing
+```
+
+To fix a failure, run the CLI and commit the result:
+
+```bash
+node agrippa-runbook.cjs annotate --source node-service-billing   # from the repo root
+```
+
+You can also run `npm run runbook:annotate` in node-service-runbooks. The
+generated entries are idempotent, so re-running changes nothing.
