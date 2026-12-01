@@ -62,7 +62,8 @@ run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token \
   && [ "$(output outcome)" = created ] && [ "$(output status)" = 201 ] && [ "$(output version)" = 1.2.3+abcdef0 ] \
   && [ "$(last .path)" = /runbooks/v1/sources/node-demo/versions/1.2.3%2Babcdef0 ] \
   && [ "$(last .auth)" = "Bearer good-token" ] \
-  && [ "$(last '.keys | join(",")')" = "bundle,gitSha,manifest,runbookSpaceKey" ] \
+  && [ "$(last '.keys | join(",")')" = "bundle,gitSha,inventory,manifest,runbookSpaceKey" ] \
+  && [ "$(last '.body.inventory | [.runtime.version, (.datastores | map(.kind + ":" + .client.name) | join(" "))] | join(",")')" = ">=22,postgres:pg" ] \
   && [ "$(last '.body | [.runbookSpaceKey, .gitSha] | join(",")')" = "platform,abcdef0123456789" ] \
   && [ "$(last .manifestKey)" = node-demo ] \
   && [ "$(last '.bundle | join(",")')" = "docs/runbooks/down.md,docs/runbooks/spare.md" ] \
@@ -81,7 +82,7 @@ run RUNBOOK_MODE=publish RUNBOOK_EVENT=pull_request RUNBOOK_VERSION=2.0.0 RUNBOO
   RUNBOOK_SPACE_ID=11111111-1111-1111-1111-111111111111 RUNBOOKS_API_URL="$API" \
   RUNBOOKS_TOKEN_URL="http://127.0.0.1:$PORT/token" RUNBOOKS_CLIENT_ID=ci RUNBOOKS_CLIENT_SECRET=s \
   && [ "$(last .auth)" = "Bearer fetched-token" ] && [ "$(last .path)" = /runbooks/v1/sources/node-demo/versions/2.0.0 ] \
-  && [ "$(last '.keys | join(",")')" = "bundle,manifest,runbookSpaceId" ] \
+  && [ "$(last '.keys | join(",")')" = "bundle,inventory,manifest,runbookSpaceId" ] \
   && grep -q '::add-mask::fetched-token' "$WORK/stdout" \
   && pass "mode publish: client-credentials token (masked), explicit version, space id, no bad sha" || fail "client credentials"
 
@@ -108,6 +109,15 @@ run "${PUSH[@]}" RUNBOOK_DRY_RUN=true RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=goo
   && pass "dry run: prints the request, sends nothing" || fail "dry run"
 run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && grep -qxF "publish-runbook (dry run): PUT <api-url>/sources/node-demo/versions/1.2.3+abcdef0" "$WORK/stdout" \
   && pass "dry run without an api-url" || fail "dry run without url"
+
+# Technology inventory (runbooks-0 5.1): summarized in a dry run; a file that
+# does not parse is a warning annotation and the publish goes on.
+printf -- '- not a mapping\n' > deploy.yaml
+run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && [ "$(output outcome)" = dry-run ] \
+  && grep -qF '::warning title=technology inventory::deploy.yaml: expected a YAML mapping' "$WORK/stdout" \
+  && grep -q '"datastores": \[' "$WORK/stdout" && grep -q '"postgres"' "$WORK/stdout" \
+  && pass "inventory: dry run summarizes it; an unreadable deploy.yaml is a warning annotation" || fail "inventory warning"
+rm -f deploy.yaml
 
 # --- server answers -------------------------------------------------------
 cp -R "$WORK/repo" "$WORK/lint422" && echo "SERVER_LINT" >> "$WORK/lint422/docs/runbooks/down.md"

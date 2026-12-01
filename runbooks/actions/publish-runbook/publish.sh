@@ -109,11 +109,14 @@ fi
 out version "$VERSION"
 
 node "$CLI" payload "$MANIFEST" > "$TMP/payload.json" 2> "$TMP/payload.err" || { cat "$TMP/payload.err" >&2; die "could not build the publish body"; }
+# Inventory files that did not parse (runbooks-0 5.1): a warning, the publish goes on.
+sed -n 's/^agrippa-runbook payload: warning: \(.*\)$/::warning title=technology inventory::\1/p' "$TMP/payload.err"
 KEY="$(jq -r '.manifest.key' "$TMP/payload.json")"
 
 BODY="$TMP/body.json"
 jq --arg spaceKey "${RUNBOOK_SPACE_KEY:-platform}" --arg spaceId "${RUNBOOK_SPACE_ID:-}" --arg sha "$SHA" '
   { manifest, bundle }
+  + (if .inventory then { inventory } else {} end)
   + (if $spaceId != "" then { runbookSpaceId: $spaceId } else { runbookSpaceKey: $spaceKey } end)
   + (if ($sha | test("^[0-9a-f]{7,40}$")) then { gitSha: $sha } else {} end)' "$TMP/payload.json" > "$BODY"
 FILES="$(jq '.bundle | length' "$BODY")"
@@ -124,7 +127,8 @@ URL="${API%/}/sources/$(jq -rn --arg v "$KEY" '$v | @uri')/versions/$(jq -rn --a
 if [ "${RUNBOOK_DRY_RUN:-false}" = true ]; then
   if [ -n "$API" ]; then SHOWN="$URL"; else SHOWN="<api-url>/sources/$KEY/versions/$VERSION"; fi
   echo "publish-runbook (dry run): PUT $SHOWN"
-  jq '.manifest = "<\(.manifest | tostring | length) bytes>" | .bundle |= with_entries(.value = "<\(.value | length) bytes>")' "$BODY"
+  jq '.manifest = "<\(.manifest | tostring | length) bytes>" | .bundle |= with_entries(.value = "<\(.value | length) bytes>")
+    | if .inventory then .inventory |= { runtime: .runtime.version, libraries: (.libraries | length), datastores: [.datastores[].kind], brokers: [.brokers[].kind], images: [.images[].ref] } else . end' "$BODY"
   out outcome dry-run
   exit 0
 fi

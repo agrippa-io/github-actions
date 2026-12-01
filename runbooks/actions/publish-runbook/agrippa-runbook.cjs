@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@7f2195e357d3c00050ec4324ba433624751cea46 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@8f1fd50a915d2e950c2c6e7e8de7a85532551a93 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -998,14 +998,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text2;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text2.length <= endStep)
+        return text2;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1022,14 +1022,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text2, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text2[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text2[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1046,12 +1046,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text2, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text2[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1063,12 +1063,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text2[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text2;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1083,39 +1083,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text2;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text2.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text2.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text2.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text2[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text2.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text2, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text2[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text2[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text2[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text2[start];
         }
       }
       return end;
@@ -7364,7 +7364,7 @@ var require_dist = __commonJS({
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var import_fs = require("fs");
 var import_path2 = require("path");
-var import_yaml3 = __toESM(require_dist());
+var import_yaml4 = __toESM(require_dist());
 
 // src/lib/runbookLint/runbookLint.ts
 var import_path = require("path");
@@ -11431,7 +11431,7 @@ var RUNBOOK_SOURCE_KINDS = ["service", "library", "application"];
 var ALERT_SEVERITIES = ["critical", "warning", "info"];
 var DATASOURCES = ["prometheus", "loki", "tempo"];
 var SLO_INDICATORS = ["availability", "latency", "error-rate", "custom"];
-var DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "object-store", "other"];
+var DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
 var QUEUE_KINDS = ["kafka", "rabbitmq", "other"];
 var DEPENDENCY_KINDS = ["service", "library", "application", "datastore", "queue", "external"];
 var DEPENDENCY_CRITICALITIES = ["critical", "degraded", "optional"];
@@ -11515,14 +11515,17 @@ var componentSchema = external_exports.object({
   name: external_exports.string().min(1).max(100),
   version: external_exports.string().min(1).max(60).optional()
 }).strict();
+var serverVersion = external_exports.string().min(1).max(60);
 var datastoreSchema = external_exports.object({
   name: external_exports.string().min(1).max(100),
   kind: external_exports.enum(DATASTORE_KINDS),
+  version: serverVersion.optional(),
   purpose: external_exports.string().max(500).optional()
 }).strict();
 var queueSchema = external_exports.object({
   name: external_exports.string().min(1).max(100),
   kind: external_exports.enum(QUEUE_KINDS),
+  version: serverVersion.optional(),
   /** Topics / queues it produces to or consumes from. */
   topics: external_exports.array(external_exports.string().regex(/^[A-Za-z0-9._-]{1,249}$/, "expected a topic name")).max(MAX_ENTRIES).default([]),
   purpose: external_exports.string().max(500).optional()
@@ -11555,13 +11558,24 @@ var workflowSchema = external_exports.object({
   description,
   steps: external_exports.array(workflowStepSchema).min(1).max(MAX_ENTRIES)
 }).strict();
+var DOCS_SOURCE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+var DOCS_OPERATION_ID_PATTERN = /^[A-Za-z0-9_.:$-]{1,200}$/;
+var ERROR_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,100}$/;
+var MAX_DOCS_LINKS = 50;
+var procedureDocsSchema = external_exports.object({
+  source: external_exports.string().regex(DOCS_SOURCE_PATTERN, "expected a docs source key").optional(),
+  operations: external_exports.array(external_exports.string().regex(DOCS_OPERATION_ID_PATTERN, "expected a docs operation id")).max(MAX_DOCS_LINKS).default([]),
+  errorCodes: external_exports.array(external_exports.string().regex(ERROR_CODE_PATTERN, "expected an error code")).max(MAX_DOCS_LINKS).default([])
+}).strict();
 var procedureSchema = external_exports.object({
   id: slug,
   title: name,
   /** The procedure markdown, relative to runbook.yaml. */
   path: markdownPath,
   kind: external_exports.enum(PROCEDURE_KINDS).optional(),
-  tags: external_exports.array(slug).max(20).default([])
+  tags: external_exports.array(slug).max(20).default([]),
+  /** Optional links to the API reference (13.4). */
+  docs: procedureDocsSchema.optional()
 }).strict();
 function uniqueBy(ctx, path, items, field) {
   const seen = /* @__PURE__ */ new Set();
@@ -11600,8 +11614,8 @@ function validateRunbookManifest(value) {
   if (result.success) return { ok: true, manifest: result.data };
   return { ok: false, issues: result.error.issues.map((i) => ({ path: i.path, message: i.message })) };
 }
-function parseRunbookManifest(text) {
-  const doc = (0, import_yaml.parseDocument)(text, { prettyErrors: false });
+function parseRunbookManifest(text2) {
+  const doc = (0, import_yaml.parseDocument)(text2, { prettyErrors: false });
   if (doc.errors.length > 0) {
     return { ok: false, issues: doc.errors.map((e) => ({ path: [], message: `YAML: ${e.message}` })) };
   }
@@ -11649,10 +11663,10 @@ function summarize(issues, manifest) {
   const errors = issues.filter((i) => i.severity === "error").length;
   return { ok: errors === 0, errors, warnings: issues.length - errors, issues, ...manifest ? { manifest } : {} };
 }
-function markdownLinks(text) {
+function markdownLinks(text2) {
   const links = [];
   let fence = null;
-  text.split(/\r?\n/).forEach((raw, i) => {
+  text2.split(/\r?\n/).forEach((raw, i) => {
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
     if (marker) {
       if (fence === null) fence = marker[0];
@@ -11689,13 +11703,13 @@ function lintAlerts(m, bundle, scope) {
   const rulesIn = (file) => {
     const cached = rulesByFile.get(file);
     if (cached !== void 0) return cached;
-    const text = bundle.read(file);
+    const text2 = bundle.read(file);
     let result;
-    if (text === void 0) {
+    if (text2 === void 0) {
       result = `alert file "${file}" is not in the run book`;
     } else {
       try {
-        const doc = (0, import_yaml2.parse)(text);
+        const doc = (0, import_yaml2.parse)(text2);
         result = new Map((doc?.groups ?? []).flatMap((g) => (g.rules ?? []).map((r) => [String(r.uid), typeof r.title === "string" ? r.title : void 0])));
       } catch (e) {
         result = `alert file "${file}" is not valid YAML: ${e.message}`;
@@ -11733,12 +11747,12 @@ function lintProcedures(m, bundle, scope) {
   }
   m.procedures.forEach((p, i) => {
     if (!used.has(p.id)) issues.push(issue("procedure-unused", ["procedures", i, "id"], `procedure "${p.id}" is not used by any alert, dependency or workflow`));
-    const text = bundle.read(p.path);
-    if (text === void 0) {
+    const text2 = bundle.read(p.path);
+    if (text2 === void 0) {
       issues.push(issue("procedure-file-exists", ["procedures", i, "path"], `procedure file "${p.path}" is not in the run book`));
       return;
     }
-    for (const link of markdownLinks(text)) {
+    for (const link of markdownLinks(text2)) {
       if (isExternal(link.target)) continue;
       const at = { file: p.path, line: link.line };
       const resolved = resolveLink(p.path, link.target);
@@ -11767,8 +11781,8 @@ function lintRunbook(m, bundle, options = {}) {
   issues.push(...lintProcedures(m, bundle, scope));
   return summarize(issues, m);
 }
-function lintRunbookSource(text, bundle, options = {}) {
-  const parsed = parseRunbookManifest(text);
+function lintRunbookSource(text2, bundle, options = {}) {
+  const parsed = parseRunbookManifest(text2);
   if (!parsed.ok) return summarize(parsed.issues.map((i) => issue("schema", i.path, i.message)));
   return lintRunbook(parsed.manifest, bundle, options);
 }
@@ -11791,6 +11805,292 @@ function formatLintJson(result) {
 `;
 }
 
+// src/lib/techInventory/techInventory.ts
+var import_yaml3 = __toESM(require_dist());
+var TECH_INVENTORY_VERSION = 1;
+var TECH_SOURCES = ["runbook.yaml", "package.json", "package-lock.json", "deploy.yaml", "Dockerfile"];
+var INVENTORY_DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
+var INVENTORY_BROKER_KINDS = ["kafka", "rabbitmq", "other"];
+var LIBRARY_CATEGORIES = ["agrippa", "framework", "datastore-client", "broker-client", "auth", "other"];
+var MAX_LIBRARIES = 1e3;
+var MAX_INVENTORY_ENTRIES = 200;
+var text = (max) => external_exports.string().min(1).max(max);
+var sources = external_exports.array(external_exports.enum(TECH_SOURCES)).min(1).max(TECH_SOURCES.length);
+var inventoryClientSchema = external_exports.object({
+  name: text(214),
+  version: text(100).nullable()
+}).strict();
+var inventoryRuntimeSchema = external_exports.object({
+  name: text(100),
+  /** The version to show: authored, else the runtime image's tag, else the `engines` range. */
+  version: text(100).nullable(),
+  /** `package.json` `engines.<runtime>` as written (`>=22.0.0`). */
+  declared: text(100).nullable(),
+  /** The final Dockerfile stage's image (`node:24-alpine`). */
+  image: text(300).nullable(),
+  sources
+}).strict();
+var inventoryLibrarySchema = external_exports.object({
+  name: text(214),
+  category: external_exports.enum(LIBRARY_CATEGORIES),
+  /** The version to show: authored, else resolved, else declared. */
+  version: text(100).nullable(),
+  /** The range in `package.json` (`^1.4.0`). */
+  declared: text(100).nullable(),
+  /** The version `package-lock.json` resolved it to (`1.4.2`). */
+  resolved: text(100).nullable(),
+  /** Only in `devDependencies`. */
+  dev: external_exports.boolean(),
+  sources
+}).strict();
+var inventoryDatastoreSchema = external_exports.object({
+  /** The authored name (`runbooks`), else the technology (`postgres`). */
+  name: text(100),
+  kind: external_exports.enum(INVENTORY_DATASTORE_KINDS),
+  /** The server version: authored only (no file says it). */
+  version: text(60).nullable(),
+  client: inventoryClientSchema.nullable(),
+  purpose: external_exports.string().max(500).nullable(),
+  sources
+}).strict();
+var inventoryBrokerSchema = external_exports.object({
+  name: text(100),
+  kind: external_exports.enum(INVENTORY_BROKER_KINDS),
+  version: text(60).nullable(),
+  client: inventoryClientSchema.nullable(),
+  topics: external_exports.array(external_exports.string().max(249)).max(MAX_INVENTORY_ENTRIES),
+  purpose: external_exports.string().max(500).nullable(),
+  sources
+}).strict();
+var inventoryImageSchema = external_exports.object({
+  /** As written after `FROM` (`node:24-alpine`). */
+  ref: text(300),
+  /** Repository without the tag (`node`). */
+  name: text(300),
+  tag: text(128).nullable(),
+  digest: text(100).nullable(),
+  /** Every `AS` stage built from it, in order. */
+  stages: external_exports.array(text(100)).max(MAX_INVENTORY_ENTRIES),
+  /** The image of the last stage: what runs. */
+  final: external_exports.boolean(),
+  sources
+}).strict();
+var technologyInventorySchema = external_exports.object({
+  version: external_exports.literal(TECH_INVENTORY_VERSION),
+  runtime: inventoryRuntimeSchema.nullable(),
+  libraries: external_exports.array(inventoryLibrarySchema).max(MAX_LIBRARIES),
+  datastores: external_exports.array(inventoryDatastoreSchema).max(MAX_INVENTORY_ENTRIES),
+  brokers: external_exports.array(inventoryBrokerSchema).max(MAX_INVENTORY_ENTRIES),
+  images: external_exports.array(inventoryImageSchema).max(MAX_INVENTORY_ENTRIES)
+}).strict();
+function emptyInventory() {
+  return { version: TECH_INVENTORY_VERSION, runtime: null, libraries: [], datastores: [], brokers: [], images: [] };
+}
+var DATASTORE_CLIENTS = {
+  pg: "postgres",
+  postgres: "postgres",
+  "drizzle-orm": "postgres",
+  ioredis: "redis",
+  redis: "redis",
+  mongodb: "mongo",
+  mongoose: "mongo",
+  "@elastic/elasticsearch": "elasticsearch",
+  "@openfga/sdk": "openfga",
+  "@aws-sdk/client-s3": "object-store"
+};
+var BROKER_CLIENTS = {
+  kafkajs: "kafka",
+  "@confluentinc/kafka-javascript": "kafka",
+  amqplib: "rabbitmq"
+};
+var FRAMEWORKS = /* @__PURE__ */ new Set(["express", "fastify", "koa", "@nestjs/core", "react", "react-dom", "next", "vite", "zod"]);
+var AUTH = /* @__PURE__ */ new Set(["jose", "openid-client", "jsonwebtoken", "passport", "oidc-provider"]);
+var CLIENT_PREFERENCE = ["pg", "postgres", "ioredis", "redis", "mongodb", "mongoose", "kafkajs"];
+function libraryCategory(name2) {
+  if (name2.startsWith("@agrippa-io/")) return "agrippa";
+  if (name2 in DATASTORE_CLIENTS) return "datastore-client";
+  if (name2 in BROKER_CLIENTS) return "broker-client";
+  if (FRAMEWORKS.has(name2)) return "framework";
+  if (AUTH.has(name2)) return "auth";
+  return "other";
+}
+var DEPLOY_DATASTORES = {
+  postgres: { datastore: "postgres" },
+  mongo: { datastore: "mongo" },
+  redis: { datastore: "redis" },
+  search: { datastore: "elasticsearch" },
+  openfga: { datastore: "openfga" },
+  kafka: { broker: "kafka" }
+};
+var stringMap = (value) => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((e) => typeof e[1] === "string"));
+};
+var isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function parsePackageJson(text2) {
+  const json = JSON.parse(text2);
+  if (!isObject(json)) throw new Error("expected a JSON object");
+  return {
+    engines: stringMap(json.engines),
+    dependencies: stringMap(json.dependencies),
+    devDependencies: stringMap(json.devDependencies)
+  };
+}
+function parseLockfile(text2, names) {
+  const json = JSON.parse(text2);
+  if (!isObject(json)) throw new Error("expected a JSON object");
+  const packages = isObject(json.packages) ? json.packages : {};
+  const legacy = isObject(json.dependencies) ? json.dependencies : {};
+  const resolved = /* @__PURE__ */ new Map();
+  for (const name2 of names) {
+    const entry = packages[`node_modules/${name2}`] ?? legacy[name2];
+    if (isObject(entry) && typeof entry.version === "string") resolved.set(name2, entry.version);
+  }
+  return resolved;
+}
+function parseDeployYaml(text2) {
+  const doc = (0, import_yaml3.parse)(text2);
+  if (!isObject(doc)) throw new Error("expected a YAML mapping");
+  const deps = isObject(doc.dependencies) ? doc.dependencies : {};
+  const datastores = Array.isArray(deps.datastores) ? deps.datastores.filter((d) => typeof d === "string") : [];
+  return { datastores };
+}
+function parseDockerfile(text2) {
+  const stages = [];
+  const names = /* @__PURE__ */ new Set();
+  let finalImage = null;
+  for (const raw of text2.split(/\r?\n/)) {
+    const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(raw);
+    if (!match) continue;
+    const image = match[1];
+    const stage = match[2]?.toLowerCase() ?? null;
+    if (names.has(image.toLowerCase())) {
+      finalImage = stages.find((s) => s.stage === image.toLowerCase())?.image ?? null;
+    } else if (image === "scratch" || image.includes("$")) {
+      finalImage = null;
+    } else {
+      stages.push({ image, stage });
+      finalImage = image;
+    }
+    if (stage !== null) names.add(stage);
+  }
+  return { stages, finalImage };
+}
+function parseImageRef(ref) {
+  const [withTag, digest] = ref.split("@");
+  const slash = withTag.lastIndexOf("/");
+  const colon = withTag.lastIndexOf(":");
+  const hasTag = colon > slash;
+  return {
+    name: hasTag ? withTag.slice(0, colon) : withTag,
+    tag: hasTag ? withTag.slice(colon + 1) : null,
+    digest: digest ?? null
+  };
+}
+function tagVersion(tag) {
+  const match = tag === null ? null : /^v?(\d+(?:\.\d+){0,2})(?:$|[-_])/.exec(tag);
+  return match ? match[1] : null;
+}
+var RUNTIME_IMAGES = { node: "node", "library/node": "node", "docker.io/library/node": "node" };
+function deriveLibraries(pkg, resolved, lockSeen) {
+  const all = /* @__PURE__ */ new Map();
+  const add = (deps, dev) => {
+    for (const [name2, declared] of Object.entries(deps)) {
+      if (all.has(name2)) continue;
+      const version = resolved.get(name2) ?? null;
+      all.set(name2, {
+        name: name2,
+        category: libraryCategory(name2),
+        version: version ?? declared,
+        declared,
+        resolved: version,
+        dev,
+        sources: lockSeen && version !== null ? ["package.json", "package-lock.json"] : ["package.json"]
+      });
+    }
+  };
+  add(pkg.dependencies, false);
+  add(pkg.devDependencies, true);
+  return [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_LIBRARIES);
+}
+function clientFor(libraries, kindOf, kind) {
+  const candidates = libraries.filter((l) => !l.dev && kindOf(l.name) === kind);
+  if (candidates.length === 0) return null;
+  const rank = (name2) => {
+    const i = CLIENT_PREFERENCE.indexOf(name2);
+    return i === -1 ? CLIENT_PREFERENCE.length : i;
+  };
+  const best = [...candidates].sort((a, b) => rank(a.name) - rank(b.name))[0];
+  return { client: { name: best.name, version: best.version }, sources: best.sources };
+}
+var union = (...lists) => TECH_SOURCES.filter((s) => lists.some((l) => l.includes(s)));
+function deriveTechnologyInventory(read) {
+  const warnings = [];
+  const attempt = (path, parse2) => {
+    const content = read(path);
+    if (content === void 0) return null;
+    try {
+      return parse2(content);
+    } catch (err) {
+      warnings.push(`${path}: ${err.message}`);
+      return null;
+    }
+  };
+  const pkg = attempt("package.json", parsePackageJson);
+  const names = pkg ? [...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)] : [];
+  const lock = pkg ? attempt("package-lock.json", (t) => parseLockfile(t, names)) : null;
+  const deploy = attempt("deploy.yaml", parseDeployYaml);
+  const docker = attempt("Dockerfile", parseDockerfile);
+  const inventory = emptyInventory();
+  inventory.libraries = pkg ? deriveLibraries(pkg, lock ?? /* @__PURE__ */ new Map(), lock !== null) : [];
+  if (docker) {
+    const byRef = /* @__PURE__ */ new Map();
+    for (const { image, stage } of docker.stages) {
+      const entry = byRef.get(image) ?? { ref: image, ...parseImageRef(image), stages: [], final: false, sources: ["Dockerfile"] };
+      if (stage !== null) entry.stages.push(stage);
+      byRef.set(image, entry);
+    }
+    for (const entry of byRef.values()) entry.final = entry.ref === docker.finalImage;
+    inventory.images = [...byRef.values()];
+  }
+  const finalImage = inventory.images.find((i) => i.final) ?? null;
+  const runtimeImage = finalImage !== null && RUNTIME_IMAGES[finalImage.name] ? finalImage : null;
+  const declared = pkg?.engines.node ?? null;
+  if (runtimeImage !== null || declared !== null) {
+    inventory.runtime = {
+      name: "node",
+      version: tagVersion(runtimeImage?.tag ?? null) ?? declared,
+      declared,
+      image: runtimeImage?.ref ?? null,
+      sources: union(declared !== null ? ["package.json"] : [], runtimeImage !== null ? ["Dockerfile"] : [])
+    };
+  }
+  const datastoreKinds = /* @__PURE__ */ new Map();
+  const brokerKinds = /* @__PURE__ */ new Map();
+  for (const d of deploy?.datastores ?? []) {
+    const known = DEPLOY_DATASTORES[d];
+    if (known?.datastore) datastoreKinds.set(known.datastore, ["deploy.yaml"]);
+    if (known?.broker) brokerKinds.set(known.broker, ["deploy.yaml"]);
+  }
+  for (const library of inventory.libraries.filter((l) => !l.dev)) {
+    const ds = DATASTORE_CLIENTS[library.name];
+    const br = BROKER_CLIENTS[library.name];
+    if (ds && !datastoreKinds.has(ds)) datastoreKinds.set(ds, []);
+    if (br && !brokerKinds.has(br)) brokerKinds.set(br, []);
+  }
+  const datastoreOf = (n) => DATASTORE_CLIENTS[n];
+  const brokerOf = (n) => BROKER_CLIENTS[n];
+  inventory.datastores = [...datastoreKinds].map(([kind, from]) => {
+    const client = clientFor(inventory.libraries, datastoreOf, kind);
+    return { name: kind, kind, version: null, client: client?.client ?? null, purpose: null, sources: union(from, client?.sources ?? []) };
+  });
+  inventory.brokers = [...brokerKinds].map(([kind, from]) => {
+    const client = clientFor(inventory.libraries, brokerOf, kind);
+    return { name: kind, kind, version: null, client: client?.client ?? null, topics: [], purpose: null, sources: union(from, client?.sources ?? []) };
+  });
+  return { inventory, warnings };
+}
+
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var USAGE = `Usage: agrippa-runbook lint [dir|runbook.yaml] [--format text|json]
        agrippa-runbook payload [dir|runbook.yaml]
@@ -11799,8 +12099,12 @@ lint     Lints a run book: runbook.yaml against its schema, then every alert
          has a procedure, every dependency a failure mode, every procedure ref
          and file resolves, links inside procedures resolve and Grafana alert
          rules exist.
-payload  Prints { manifest, bundle } as JSON for PUT /sources/:key/versions/:version:
-         runbook.yaml as JSON, and every procedures[].path with its markdown.
+payload  Prints { manifest, bundle, inventory } as JSON for
+         PUT /sources/:key/versions/:version: runbook.yaml as JSON, every
+         procedures[].path with its markdown, and the technology inventory
+         derived from package.json, package-lock.json, deploy.yaml and the
+         Dockerfile next to runbook.yaml (missing files leave their part empty;
+         unreadable ones are warned about on stderr).
 
   dir            directory holding runbook.yaml, or the manifest file itself (default: .)
   --format       lint only: text (default) or json
@@ -11882,8 +12186,8 @@ ${USAGE}`);
   }
   const manifestPath = findManifest("payload", extra[0] ?? ".", io);
   if (manifestPath === null) return 2;
-  const text = (0, import_fs.readFileSync)(manifestPath, "utf8");
-  const parsed = parseRunbookManifest(text);
+  const text2 = (0, import_fs.readFileSync)(manifestPath, "utf8");
+  const parsed = parseRunbookManifest(text2);
   if (!parsed.ok) {
     io.stderr(parsed.issues.map((i) => `agrippa-runbook payload: ${(0, import_path2.basename)(manifestPath)} ${formatPath(i.path)}: ${i.message}
 `).join(""));
@@ -11902,7 +12206,10 @@ ${USAGE}`);
 `).join(""));
     return 1;
   }
-  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml3.parse)(text), bundle })}
+  const derived = deriveTechnologyInventory(files.read);
+  io.stderr(derived.warnings.map((w) => `agrippa-runbook payload: warning: ${w}
+`).join(""));
+  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml4.parse)(text2), bundle, inventory: derived.inventory })}
 `);
   return 0;
 }
@@ -11927,7 +12234,7 @@ ${USAGE}`);
 
 // src/cli/agrippaRunbook/bin.ts
 process.exitCode = runCli(process.argv.slice(2), {
-  stdout: (text) => process.stdout.write(text),
-  stderr: (text) => process.stderr.write(text),
+  stdout: (text2) => process.stdout.write(text2),
+  stderr: (text2) => process.stderr.write(text2),
   cwd: process.cwd()
 });

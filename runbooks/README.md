@@ -14,8 +14,13 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    manifest. Any error fails the step. Warnings do not.
 2. **Publishes** on a push to `develop` or `main` (`mode: auto`) with
    `PUT {api-url}/sources/{key}/versions/{version}`. The body is
-   `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle }`, where
-   `bundle` holds every `procedures[].path` with its markdown.
+   `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle, inventory }`, where
+   `bundle` holds every `procedures[].path` with its markdown and `inventory`
+   (since v1.16.0, runbooks-0 5.1) is the technology inventory the CLI derives
+   from `package.json`, `package-lock.json`, `deploy.yaml` and the `Dockerfile`
+   next to `runbook.yaml`. An inventory file that does not parse becomes a
+   `technology inventory` warning annotation; the publish goes on. A dry run
+   prints a summary of it.
 
 | Answer | Step |
 |---|---|
@@ -38,7 +43,7 @@ OIDC client exists in an environment, merges lint and skip.
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: agrippa-io/github-actions/runbooks/actions/publish-runbook@v1.15.0
+      - uses: agrippa-io/github-actions/runbooks/actions/publish-runbook@v1.16.0
         with:
           api-url: ${{ vars.RUNBOOKS_API_URL }}
           token-url: ${{ vars.RUNBOOKS_TOKEN_URL }}

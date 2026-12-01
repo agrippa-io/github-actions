@@ -1,4 +1,4 @@
 repo=agrippa-io/node-service-runbooks
-commit=7f2195e357d3c00050ec4324ba433624751cea46
+commit=8f1fd50a915d2e950c2c6e7e8de7a85532551a93
 esbuild=esbuild@0.24.2
-sha256=fb7d14828d67a0a5b1fdbb27fc90edffe37f4d8fbf0b36e738830600bb04ba6f
+sha256=e733a1e3cf708947cb2cac6ab6f5ab51d77b64ed2b7cb2863d4d9b1977a86767
