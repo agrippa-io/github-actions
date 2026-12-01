@@ -121,6 +121,17 @@ run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && [ "$(output outcome)" = dry-run ] \
   && pass "inventory: dry run summarizes it; an unreadable deploy.yaml is a warning annotation" || fail "inventory warning"
 rm -f deploy.yaml
 
+# Declared dependency graph (runbooks-0 6.1): deploy.yaml's name and
+# dependencies go out as `deploy`; an entry that is not a slug is a warning.
+printf 'name: demo\ndependencies:\n  services: [auth, Bad_Name]\n  datastores: [postgres]\n' > deploy.yaml
+run "${PUSH[@]}" RUNBOOK_VERSION=4.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = created ] \
+  && [ "$(last '.keys | join(",")')" = "bundle,deploy,gitSha,inventory,manifest,runbookSpaceKey" ] \
+  && [ "$(last '.body.deploy | [.name, (.services | join(" ")), (.datastores | join(" "))] | join(",")')" = "demo,auth,postgres" ] \
+  && grep -qF '::warning title=dependency graph::deploy.yaml: dependencies.services "Bad_Name" is not a slug; left out of the dependency graph' "$WORK/stdout" \
+  && ! grep -q 'title=technology inventory::deploy.yaml: dependencies' "$WORK/stdout" \
+  && pass "deploy: sent with the body; a non-slug entry is a dependency graph warning" || fail "deploy"
+rm -f deploy.yaml
+
 # --- server answers -------------------------------------------------------
 cp -R "$WORK/repo" "$WORK/lint422" && echo "SERVER_LINT" >> "$WORK/lint422/docs/runbooks/down.md"
 if (cd "$WORK/lint422" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "422 should fail"; else

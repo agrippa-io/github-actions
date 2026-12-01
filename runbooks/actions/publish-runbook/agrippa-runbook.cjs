@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@55d5465c62682ae6e5d74423642af296f8e32f5a by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@e91aa9e228cacf5ff713bb035f2bb1a1c82a3011 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11681,12 +11681,22 @@ var datastoreSchema = external_exports.object({
   version: serverVersion.optional(),
   purpose: external_exports.string().max(500).optional()
 }).strict();
+var TOPIC_PATTERN = /^[A-Za-z0-9._-]{1,249}$/;
+var topicList = external_exports.array(external_exports.string().regex(TOPIC_PATTERN, "expected a topic name")).max(MAX_ENTRIES);
 var queueSchema = external_exports.object({
   name: external_exports.string().min(1).max(100),
   kind: external_exports.enum(QUEUE_KINDS),
   version: serverVersion.optional(),
-  /** Topics / queues it produces to or consumes from. */
-  topics: external_exports.array(external_exports.string().regex(/^[A-Za-z0-9._-]{1,249}$/, "expected a topic name")).max(MAX_ENTRIES).default([]),
+  /** Topics / queues it produces to or consumes from, direction not said. */
+  topics: topicList.default([]),
+  /**
+   * Topics it produces to (6.1): in the declared dependency graph every
+   * source consuming one of them depends on this one. Optional (not
+   * defaulted) so the content hash of existing manifests does not change.
+   */
+  produces: topicList.optional(),
+  /** Topics it consumes from (6.1): this source depends on their producers. */
+  consumes: topicList.optional(),
   purpose: external_exports.string().max(500).optional()
 }).strict();
 var technologySchema = external_exports.object({
@@ -15889,6 +15899,65 @@ var QUANTILES = ["0.5", "0.9", "0.95", "0.99"];
 var LATENCY_BUCKETS_MS = ["5", "10", "25", "50", "75", "100", "250", "500", "750", "1000", "2500", "5000", "7500", "10000"];
 var window = external_exports.enum(RATE_WINDOWS).default("5m").describe("Rate window");
 var define = (t2) => t2;
+var SERVICE_GRAPH_REQUESTS = "traces_service_graph_request_total";
+var SERVICE_GRAPH_FAILED = "traces_service_graph_request_failed_total";
+var SERVICE_GRAPH_SERVER_SECONDS = "traces_service_graph_request_server_seconds_bucket";
+var SERVICE_GRAPH_WINDOWS = ["15m", "1h", "6h", "1d", "7d"];
+var SERVICE_GRAPH_LAST_SEEN_STEP = {
+  "15m": "15s",
+  "1h": "1m",
+  "6h": "1m",
+  "1d": "1m",
+  "7d": "5m"
+};
+var SERVICE_GRAPH_LABELS = {
+  outbound: { pinned: "client", peer: "server" },
+  inbound: { pinned: "server", peer: "client" }
+};
+function serviceGraphTemplates(direction) {
+  const { pinned, peer } = SERVICE_GRAPH_LABELS[direction];
+  const by = `${peer}, connection_type`;
+  const sgWindow = external_exports.enum(SERVICE_GRAPH_WINDOWS).default("1h").describe("Rate window");
+  const edges = direction === "outbound" ? "calls this service makes, by callee" : "calls this service receives, by caller";
+  return [
+    define({
+      id: `service-graph-${direction}-rate`,
+      title: `Service graph ${direction} rate`,
+      description: `Requests per second on each observed edge (${edges}), from Tempo's service graph.`,
+      unit: "req/s",
+      serviceLabel: pinned,
+      params: external_exports.object({ window: sgWindow }).strict(),
+      build: (p) => `sum by (${by}) (rate(${SERVICE_GRAPH_REQUESTS}[${p.window}]))`
+    }),
+    define({
+      id: `service-graph-${direction}-failed-rate`,
+      title: `Service graph ${direction} failed rate`,
+      description: `Failed requests per second on each observed edge (${edges}), from Tempo's service graph.`,
+      unit: "req/s",
+      serviceLabel: pinned,
+      params: external_exports.object({ window: sgWindow }).strict(),
+      build: (p) => `sum by (${by}) (rate(${SERVICE_GRAPH_FAILED}[${p.window}]))`
+    }),
+    define({
+      id: `service-graph-${direction}-latency`,
+      title: `Service graph ${direction} latency`,
+      description: `Server-side latency at a quantile on each observed edge (${edges}), in ms.`,
+      unit: "ms",
+      serviceLabel: pinned,
+      params: external_exports.object({ window: sgWindow, quantile: external_exports.enum(QUANTILES).default("0.95").describe("Quantile") }).strict(),
+      build: (p) => `histogram_quantile(${p.quantile}, sum by (${by}, le) (rate(${SERVICE_GRAPH_SERVER_SECONDS}[${p.window}]))) * 1000`
+    }),
+    define({
+      id: `service-graph-${direction}-last-seen`,
+      title: `Service graph ${direction} last seen`,
+      description: `When each observed edge (${edges}) last had a sample within the window (unix seconds).`,
+      unit: "unix-s",
+      serviceLabel: pinned,
+      params: external_exports.object({ window: sgWindow }).strict(),
+      build: (p) => `max by (${by}) (max_over_time(timestamp(${SERVICE_GRAPH_REQUESTS})[${p.window}:${SERVICE_GRAPH_LAST_SEEN_STEP[p.window]}]))`
+    })
+  ];
+}
 var count = `${HTTP_DURATION}_count`;
 var bucket = `${HTTP_DURATION}_bucket`;
 var METRIC_TEMPLATES = [
@@ -15962,7 +16031,9 @@ var METRIC_TEMPLATES = [
     sli: "latency",
     params: external_exports.object({ window, thresholdMs: external_exports.enum(LATENCY_BUCKETS_MS).describe("Latency threshold (ms), a bucket bound") }).strict(),
     build: (p) => `sum(rate(${bucket}{le="${p.thresholdMs}"}[${p.window}])) / sum(rate(${count}[${p.window}]))`
-  })
+  }),
+  ...serviceGraphTemplates("outbound"),
+  ...serviceGraphTemplates("inbound")
 ];
 var byId = new Map(METRIC_TEMPLATES.map((t2) => [t2.id, t2]));
 function findTemplate(id) {
@@ -16728,12 +16799,16 @@ function parseLockfile(text3, names) {
   }
   return resolved;
 }
+var strings = (value) => Array.isArray(value) ? value.filter((d) => typeof d === "string") : [];
 function parseDeployYaml(text3) {
   const doc = (0, import_yaml6.parse)(text3);
   if (!isObject2(doc)) throw new Error("expected a YAML mapping");
   const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
-  const datastores = Array.isArray(deps.datastores) ? deps.datastores.filter((d) => typeof d === "string") : [];
-  return { datastores };
+  return {
+    name: typeof doc.name === "string" ? doc.name : null,
+    services: strings(deps.services),
+    datastores: strings(deps.datastores)
+  };
 }
 function parseDockerfile(text3) {
   const stages = [];
@@ -16871,6 +16946,65 @@ function deriveTechnologyInventory(read) {
   return { inventory, warnings };
 }
 
+// src/lib/declaredGraph/declaredGraph.ts
+var DECLARED_GRAPH_VERSION = 1;
+var EDGE_KINDS = [...DEPENDENCY_KINDS, "topic"];
+var EDGE_PROTOCOLS = ["http", "kafka", "amqp", "datastore", "in-process", "other"];
+var EDGE_DIRECTIONS = ["outbound", "produces", "consumes", "both", "unknown"];
+var GRAPH_SOURCES = ["runbook.yaml", "deploy.yaml"];
+var MAX_DEPLOY_ENTRIES = 200;
+var MAX_EDGES = 1e3;
+var slug2 = external_exports.string().regex(SLUG_PATTERN, "expected a lowercase slug");
+var deployDependenciesSchema = external_exports.object({
+  /** The workload's deploy name (`auth`). */
+  name: slug2.nullable(),
+  /** `dependencies.services`: other workloads by deploy name. */
+  services: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES),
+  /** `dependencies.datastores` (`postgres`, `kafka`, `search`, …). */
+  datastores: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES)
+}).strict();
+var declaredEdgeSchema = external_exports.object({
+  /** As declared: a `dependsOn` target, a deploy service name, a datastore, or a topic. */
+  target: external_exports.string().min(1).max(249),
+  kind: external_exports.enum(EDGE_KINDS),
+  protocol: external_exports.enum(EDGE_PROTOCOLS),
+  direction: external_exports.enum(EDGE_DIRECTIONS),
+  /** From `dependsOn` only: null when only deploy.yaml / a topic declares the edge. */
+  criticality: external_exports.enum(DEPENDENCY_CRITICALITIES).nullable(),
+  failureMode: external_exports.string().max(2e3).nullable(),
+  /** The `dependsOn` procedure ref. */
+  procedure: external_exports.string().max(63).nullable(),
+  description: external_exports.string().max(2e3).nullable(),
+  /** Topic edges: the `technology.queues[].name` the topic lives on. */
+  broker: external_exports.string().max(100).nullable(),
+  sources: external_exports.array(external_exports.enum(GRAPH_SOURCES)).min(1).max(GRAPH_SOURCES.length)
+}).strict();
+var declaredGraphSchema = external_exports.object({
+  version: external_exports.literal(DECLARED_GRAPH_VERSION),
+  /** The source's deploy name from deploy.yaml: how other sources' deploy.yaml name it. */
+  deployName: external_exports.string().max(40).nullable(),
+  edges: external_exports.array(declaredEdgeSchema).max(MAX_EDGES)
+}).strict();
+function deriveDeployDependencies(read) {
+  const text3 = read("deploy.yaml");
+  if (text3 === void 0) return { deploy: null, warnings: [] };
+  let parsed;
+  try {
+    parsed = parseDeployYaml(text3);
+  } catch (err) {
+    return { deploy: null, warnings: [`deploy.yaml: ${err.message}`] };
+  }
+  const warnings = [];
+  const keep = (field, names) => names.filter((n) => {
+    const ok = SLUG_PATTERN.test(n);
+    if (!ok) warnings.push(`deploy.yaml: dependencies.${field} "${n}" is not a slug; left out of the dependency graph`);
+    return ok;
+  }).slice(0, MAX_DEPLOY_ENTRIES);
+  const name3 = parsed.name !== null && SLUG_PATTERN.test(parsed.name) ? parsed.name : null;
+  if (parsed.name !== null && name3 === null) warnings.push(`deploy.yaml: name "${parsed.name}" is not a slug; left out of the dependency graph`);
+  return { deploy: { name: name3, services: keep("services", parsed.services), datastores: keep("datastores", parsed.datastores) }, warnings };
+}
+
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var USAGE = `Usage: agrippa-runbook lint [dir|runbook.yaml] [--format text|json]
        agrippa-runbook payload [dir|runbook.yaml]
@@ -16881,14 +17015,16 @@ lint     Lints a run book: runbook.yaml against its schema, then every alert
          and file resolves, links inside procedures resolve and Grafana alert
          rules exist and every provisioned rule carries its generated
          runbook_url.
-payload  Prints { manifest, bundle, inventory } as JSON for
+payload  Prints { manifest, bundle, inventory, deploy } as JSON for
          PUT /sources/:key/versions/:version: runbook.yaml as JSON, every
          procedures[].path with its markdown, the Grafana alert rule files
          (every grafana/provisioning/alerting/*.yaml plus each file an alert's
          source names), and the technology inventory derived from
          package.json, package-lock.json, deploy.yaml and the Dockerfile next
          to runbook.yaml (missing files leave their part empty; unreadable ones
-         are warned about on stderr).
+         are warned about on stderr), and deploy.yaml's name and
+         dependencies.services / datastores for the declared dependency graph
+         (left out without a deploy.yaml).
 
 annotate Writes the generated runbook_url annotation (and the
          runbook_source label, and runbook_base_url which Grafana fills from
@@ -17117,9 +17253,12 @@ ${USAGE}`);
     if (yaml !== void 0) bundle[path] = yaml;
   }
   const derived = deriveTechnologyInventory(files.read);
-  io.stderr(derived.warnings.map((w) => `agrippa-runbook payload: warning: ${w}
+  const deploy = deriveDeployDependencies(files.read);
+  const warnings = [...derived.warnings, ...deploy.warnings.filter((w) => !derived.warnings.includes(w))];
+  io.stderr(warnings.map((w) => `agrippa-runbook payload: warning: ${w}
 `).join(""));
-  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml7.parse)(text3), bundle, inventory: derived.inventory })}
+  const body = { manifest: (0, import_yaml7.parse)(text3), bundle, inventory: derived.inventory, ...deploy.deploy ? { deploy: deploy.deploy } : {} };
+  io.stdout(`${JSON.stringify(body)}
 `);
   return 0;
 }

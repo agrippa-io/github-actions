@@ -21,7 +21,7 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    described in node-service-runbooks `src/lib/procedureStructure/README.md`.
 2. **Publishes** on a push to `develop` or `main` (`mode: auto`) with
    `PUT {api-url}/sources/{key}/versions/{version}`. The body is
-   `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle, inventory }`, where
+   `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle, inventory, deploy }`, where
    `bundle` holds every `procedures[].path` with its markdown plus (since
    v1.16.0, runbooks-0 4.1) the Grafana alerting YAML: every
    `grafana/provisioning/alerting/*.yaml` and each file an alert's `source.file`
@@ -31,7 +31,11 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    from `package.json`, `package-lock.json`, `deploy.yaml` and the `Dockerfile`
    next to `runbook.yaml`. An inventory file that does not parse becomes a
    `technology inventory` warning annotation; the publish goes on. A dry run
-   prints a summary of it.
+   prints a summary of it. `deploy` (since v1.22.0, runbooks-0 6.1) is
+   deploy.yaml's `name` and `dependencies.services` / `datastores`, which the
+   service merges with `dependsOn` and the Kafka topics into the declared
+   dependency graph. It is left out without a deploy.yaml; an entry that is not
+   a slug becomes a `dependency graph` warning annotation.
 
 | Answer | Step |
 |---|---|
