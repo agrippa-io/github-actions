@@ -1,0 +1,13 @@
+# One provisioned rule for the publish-runbook tests (runbooks-0 4.1): the CLI
+# ships this file in the bundle and the service binds it by uid.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: service-slos
+    folder: Agrippa
+    rules:
+      - uid: availability-drop
+        title: Drop in Availability
+        condition: C
+        for: 5m
+        labels: { severity: critical }

@@ -119,7 +119,10 @@ jq --arg spaceKey "${RUNBOOK_SPACE_KEY:-platform}" --arg spaceId "${RUNBOOK_SPAC
   + (if .inventory then { inventory } else {} end)
   + (if $spaceId != "" then { runbookSpaceId: $spaceId } else { runbookSpaceKey: $spaceKey } end)
   + (if ($sha | test("^[0-9a-f]{7,40}$")) then { gitSha: $sha } else {} end)' "$TMP/payload.json" > "$BODY"
-FILES="$(jq '.bundle | length' "$BODY")"
+# Procedure markdown, and (runbooks-0 4.1) the Grafana alerting YAML the CLI adds.
+FILES="$(jq '[.bundle | keys[] | select(endswith(".md"))] | length' "$BODY") procedure file(s)"
+RULE_FILES="$(jq '[.bundle | keys[] | select(test("\\.ya?ml$"))] | length' "$BODY")"
+[ "$RULE_FILES" -gt 0 ] && FILES="$FILES, $RULE_FILES alert rule file(s)"
 
 API="${RUNBOOKS_API_URL:-}"
 URL="${API%/}/sources/$(jq -rn --arg v "$KEY" '$v | @uri')/versions/$(jq -rn --arg v "$VERSION" '$v | @uri')"
@@ -138,7 +141,7 @@ HAS_CLIENT=false
 if [ -n "${RUNBOOKS_TOKEN_URL:-}" ] && [ -n "${RUNBOOKS_CLIENT_ID:-}" ] && [ -n "${RUNBOOKS_CLIENT_SECRET:-}" ]; then HAS_CLIENT=true; fi
 if [ -z "$API" ] || { [ -z "$TOKEN" ] && [ "$HAS_CLIENT" = false ]; }; then
   if [ -z "$API" ]; then MISSING="no api-url"; else MISSING="no runbooks:publish credentials (token, or token-url + client-id + client-secret)"; fi
-  echo "::notice::publish-runbook: not published: $MISSING. Lint passed; $KEY@$VERSION ($FILES procedure file(s)) publishes once they are configured."
+  echo "::notice::publish-runbook: not published: $MISSING. Lint passed; $KEY@$VERSION ($FILES) publishes once they are configured."
   out outcome skipped
   exit 0
 fi
@@ -159,7 +162,7 @@ STATUS="$(curl -sS -o "$RESP" -w '%{http_code}' -X PUT "$URL" \
 out status "$STATUS"
 
 case "$STATUS" in
-  201) echo "publish-runbook: published $KEY@$VERSION ($FILES procedure file(s))"; out outcome created ;;
+  201) echo "publish-runbook: published $KEY@$VERSION ($FILES)"; out outcome created ;;
   200) echo "publish-runbook: $KEY@$VERSION already published with the same content (no-op)"; out outcome unchanged ;;
   409) cat "$RESP" >&2; echo >&2; die "$KEY@$VERSION was refused (409): the version is already published with different content, or the source belongs to another space or kind; bump the version" ;;
   422)
