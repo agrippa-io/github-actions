@@ -131,6 +131,8 @@ if (cd "$WORK/plain422" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOK
   grep -q unprocessable "$WORK/stderr" && pass "422 without issues: body printed" || fail "plain 422"
 fi
 cp -R "$WORK/repo" "$WORK/boom" && sed -i.bak 's/^key: node-demo/key: boom/' "$WORK/boom/runbook.yaml"
+# The alert rules carry their source key (runbooks-0 4.3): re-key them too.
+sed -i.bak 's/node-demo/boom/g' "$WORK/boom/grafana/provisioning/alerting/alerts.yaml"
 if (cd "$WORK/boom" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "500 should fail"; else
   grep -q "answered 500" "$WORK/stderr" && pass "5xx fails" || fail "5xx message"
 fi

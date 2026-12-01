@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@78e352d64c3c0ccb949d4c265484b99fdf20db67 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@5e6772e87aff4ea7ba3d6525eb37e05ac36dcbb5 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -44,10 +44,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -80,11 +80,11 @@ var require_identity = __commonJS({
     exports2.isAlias = isAlias;
     exports2.isCollection = isCollection;
     exports2.isDocument = isDocument;
-    exports2.isMap = isMap;
+    exports2.isMap = isMap2;
     exports2.isNode = isNode;
     exports2.isPair = isPair;
     exports2.isScalar = isScalar;
-    exports2.isSeq = isSeq;
+    exports2.isSeq = isSeq2;
   }
 });
 
@@ -734,7 +734,7 @@ var require_Scalar = __commonJS({
     var Node = require_Node();
     var toJS = require_toJS();
     var isScalarValue = (value) => !value || typeof value !== "function" && typeof value !== "object";
-    var Scalar = class extends Node.NodeBase {
+    var Scalar2 = class extends Node.NodeBase {
       constructor(value) {
         super(identity.SCALAR);
         this.value = value;
@@ -746,12 +746,12 @@ var require_Scalar = __commonJS({
         return String(this.value);
       }
     };
-    Scalar.BLOCK_FOLDED = "BLOCK_FOLDED";
-    Scalar.BLOCK_LITERAL = "BLOCK_LITERAL";
-    Scalar.PLAIN = "PLAIN";
-    Scalar.QUOTE_DOUBLE = "QUOTE_DOUBLE";
-    Scalar.QUOTE_SINGLE = "QUOTE_SINGLE";
-    exports2.Scalar = Scalar;
+    Scalar2.BLOCK_FOLDED = "BLOCK_FOLDED";
+    Scalar2.BLOCK_LITERAL = "BLOCK_LITERAL";
+    Scalar2.PLAIN = "PLAIN";
+    Scalar2.QUOTE_DOUBLE = "QUOTE_DOUBLE";
+    Scalar2.QUOTE_SINGLE = "QUOTE_SINGLE";
+    exports2.Scalar = Scalar2;
     exports2.isScalarValue = isScalarValue;
   }
 });
@@ -762,7 +762,7 @@ var require_createNode = __commonJS({
     "use strict";
     var Alias = require_Alias();
     var identity = require_identity();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var defaultTagPrefix = "tag:yaml.org,2002:";
     function findTagObject(value, tagName, tags) {
       if (tagName) {
@@ -807,7 +807,7 @@ var require_createNode = __commonJS({
           value = value.toJSON();
         }
         if (!value || typeof value !== "object") {
-          const node2 = new Scalar.Scalar(value);
+          const node2 = new Scalar2.Scalar(value);
           if (ref)
             ref.node = node2;
           return node2;
@@ -818,7 +818,7 @@ var require_createNode = __commonJS({
         onTagObj(tagObj);
         delete ctx.onTagObj;
       }
-      const node = tagObj?.createNode ? tagObj.createNode(ctx.schema, value, ctx) : typeof tagObj?.nodeClass?.from === "function" ? tagObj.nodeClass.from(ctx.schema, value, ctx) : new Scalar.Scalar(value);
+      const node = tagObj?.createNode ? tagObj.createNode(ctx.schema, value, ctx) : typeof tagObj?.nodeClass?.from === "function" ? tagObj.nodeClass.from(ctx.schema, value, ctx) : new Scalar2.Scalar(value);
       if (tagName)
         node.tag = tagName;
       else if (!tagObj.default)
@@ -1131,7 +1131,7 @@ ${indent}${text3.slice(fold + 1, end2)}`;
 var require_stringifyString = __commonJS({
   "node_modules/yaml/dist/stringify/stringifyString.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var foldFlowLines = require_foldFlowLines();
     var getFoldOptions = (ctx, isBlock) => ({
       indentAtStart: isBlock ? ctx.indent.length : ctx.indentAtStart,
@@ -1274,7 +1274,7 @@ ${indent}`) + "'";
         return quotedString(value, ctx);
       }
       const indent = ctx.indent || (ctx.forceBlockIndent || containsDocumentMarker(value) ? "  " : "");
-      const literal = blockQuote === "literal" ? true : blockQuote === "folded" || type === Scalar.Scalar.BLOCK_FOLDED ? false : type === Scalar.Scalar.BLOCK_LITERAL ? true : !lineLengthOverLimit(value, lineWidth, indent.length);
+      const literal = blockQuote === "literal" ? true : blockQuote === "folded" || type === Scalar2.Scalar.BLOCK_FOLDED ? false : type === Scalar2.Scalar.BLOCK_LITERAL ? true : !lineLengthOverLimit(value, lineWidth, indent.length);
       if (!value)
         return literal ? "|\n" : ">\n";
       let chomp;
@@ -1329,7 +1329,7 @@ ${indent}`) + "'";
         const foldedValue = value.replace(/\n+/g, "\n$&").replace(/(?:^|\n)([\t ].*)(?:([\n\t ]*)\n(?![\n\t ]))?/g, "$1$2").replace(/\n+/g, `$&${indent}`);
         let literalFallback = false;
         const foldOptions = getFoldOptions(ctx, true);
-        if (blockQuote !== "folded" && type !== Scalar.Scalar.BLOCK_FOLDED) {
+        if (blockQuote !== "folded" && type !== Scalar2.Scalar.BLOCK_FOLDED) {
           foldOptions.onOverflow = () => {
             literalFallback = true;
           };
@@ -1352,7 +1352,7 @@ ${indent}${start}${value}${end}`;
       if (/^[\n\t ,[\]{}#&*!|>'"%@`]|^[?-]$|^[?-][ \t]|[\n:][ \t]|[ \t]\n|[\n\t ]#|[\n\t :]$/.test(value)) {
         return implicitKey || inFlow || !value.includes("\n") ? quotedString(value, ctx) : blockString(item, ctx, onComment, onChompKeep);
       }
-      if (!implicitKey && !inFlow && type !== Scalar.Scalar.PLAIN && value.includes("\n")) {
+      if (!implicitKey && !inFlow && type !== Scalar2.Scalar.PLAIN && value.includes("\n")) {
         return blockString(item, ctx, onComment, onChompKeep);
       }
       if (containsDocumentMarker(value)) {
@@ -1377,20 +1377,20 @@ ${indent}`);
       const { implicitKey, inFlow } = ctx;
       const ss = typeof item.value === "string" ? item : Object.assign({}, item, { value: String(item.value) });
       let { type } = item;
-      if (type !== Scalar.Scalar.QUOTE_DOUBLE) {
+      if (type !== Scalar2.Scalar.QUOTE_DOUBLE) {
         if (/[\x00-\x08\x0b-\x1f\x7f-\x9f\u{D800}-\u{DFFF}]/u.test(ss.value))
-          type = Scalar.Scalar.QUOTE_DOUBLE;
+          type = Scalar2.Scalar.QUOTE_DOUBLE;
       }
       const _stringify = (_type) => {
         switch (_type) {
-          case Scalar.Scalar.BLOCK_FOLDED:
-          case Scalar.Scalar.BLOCK_LITERAL:
+          case Scalar2.Scalar.BLOCK_FOLDED:
+          case Scalar2.Scalar.BLOCK_LITERAL:
             return implicitKey || inFlow ? quotedString(ss.value, ctx) : blockString(ss, ctx, onComment, onChompKeep);
-          case Scalar.Scalar.QUOTE_DOUBLE:
+          case Scalar2.Scalar.QUOTE_DOUBLE:
             return doubleQuotedString(ss.value, ctx);
-          case Scalar.Scalar.QUOTE_SINGLE:
+          case Scalar2.Scalar.QUOTE_SINGLE:
             return singleQuotedString(ss.value, ctx);
-          case Scalar.Scalar.PLAIN:
+          case Scalar2.Scalar.PLAIN:
             return plainString(ss, ctx, onComment, onChompKeep);
           default:
             return null;
@@ -1539,7 +1539,7 @@ var require_stringifyPair = __commonJS({
   "node_modules/yaml/dist/stringify/stringifyPair.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var stringify = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
@@ -1554,7 +1554,7 @@ var require_stringifyPair = __commonJS({
           throw new Error(msg);
         }
       }
-      let explicitKey = !simpleKeys && (!key || keyComment && value == null && !ctx.inFlow || identity.isCollection(key) || (identity.isScalar(key) ? key.type === Scalar.Scalar.BLOCK_FOLDED || key.type === Scalar.Scalar.BLOCK_LITERAL : typeof key === "object"));
+      let explicitKey = !simpleKeys && (!key || keyComment && value == null && !ctx.inFlow || identity.isCollection(key) || (identity.isScalar(key) ? key.type === Scalar2.Scalar.BLOCK_FOLDED || key.type === Scalar2.Scalar.BLOCK_LITERAL : typeof key === "object"));
       ctx = Object.assign({}, ctx, {
         allNullValues: false,
         implicitKey: !explicitKey && (simpleKeys || !allNullValues),
@@ -1694,19 +1694,19 @@ var require_merge = __commonJS({
   "node_modules/yaml/dist/schema/yaml-1.1/merge.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var MERGE_KEY = "<<";
     var merge = {
       identify: (value) => value === MERGE_KEY || typeof value === "symbol" && value.description === MERGE_KEY,
       default: "key",
       tag: "tag:yaml.org,2002:merge",
       test: /^<<$/,
-      resolve: () => Object.assign(new Scalar.Scalar(Symbol(MERGE_KEY)), {
+      resolve: () => Object.assign(new Scalar2.Scalar(Symbol(MERGE_KEY)), {
         addToJSMap: addMergeToJSMap
       }),
       stringify: () => MERGE_KEY
     };
-    var isMergeKey = (ctx, key) => (merge.identify(key) || identity.isScalar(key) && (!key.type || key.type === Scalar.Scalar.PLAIN) && merge.identify(key.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge.tag && tag.default);
+    var isMergeKey = (ctx, key) => (merge.identify(key) || identity.isScalar(key) && (!key.type || key.type === Scalar2.Scalar.PLAIN) && merge.identify(key.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge.tag && tag.default);
     function addMergeToJSMap(ctx, map, value) {
       const source = resolveAliasValue(ctx, value);
       if (identity.isSeq(source))
@@ -2013,7 +2013,7 @@ var require_YAMLMap = __commonJS({
     var Collection = require_Collection();
     var identity = require_identity();
     var Pair = require_Pair();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     function findPair(items, key) {
       const k = identity.isScalar(key) ? key.value : key;
       for (const it of items) {
@@ -2026,7 +2026,7 @@ var require_YAMLMap = __commonJS({
       }
       return void 0;
     }
-    var YAMLMap = class extends Collection.Collection {
+    var YAMLMap2 = class extends Collection.Collection {
       static get tagName() {
         return "tag:yaml.org,2002:map";
       }
@@ -2080,7 +2080,7 @@ var require_YAMLMap = __commonJS({
         if (prev) {
           if (!overwrite)
             throw new Error(`Key ${_pair.key} already set`);
-          if (identity.isScalar(prev.value) && Scalar.isScalarValue(_pair.value))
+          if (identity.isScalar(prev.value) && Scalar2.isScalarValue(_pair.value))
             prev.value.value = _pair.value;
           else
             prev.value = _pair.value;
@@ -2143,7 +2143,7 @@ var require_YAMLMap = __commonJS({
         });
       }
     };
-    exports2.YAMLMap = YAMLMap;
+    exports2.YAMLMap = YAMLMap2;
     exports2.findPair = findPair;
   }
 });
@@ -2153,18 +2153,18 @@ var require_map = __commonJS({
   "node_modules/yaml/dist/schema/common/map.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var YAMLMap = require_YAMLMap();
+    var YAMLMap2 = require_YAMLMap();
     var map = {
       collection: "map",
       default: true,
-      nodeClass: YAMLMap.YAMLMap,
+      nodeClass: YAMLMap2.YAMLMap,
       tag: "tag:yaml.org,2002:map",
       resolve(map2, onError) {
         if (!identity.isMap(map2))
           onError("Expected a mapping for this tag");
         return map2;
       },
-      createNode: (schema, obj, ctx) => YAMLMap.YAMLMap.from(schema, obj, ctx)
+      createNode: (schema, obj, ctx) => YAMLMap2.YAMLMap.from(schema, obj, ctx)
     };
     exports2.map = map;
   }
@@ -2178,7 +2178,7 @@ var require_YAMLSeq = __commonJS({
     var stringifyCollection = require_stringifyCollection();
     var Collection = require_Collection();
     var identity = require_identity();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var toJS = require_toJS();
     var YAMLSeq = class extends Collection.Collection {
       static get tagName() {
@@ -2235,7 +2235,7 @@ var require_YAMLSeq = __commonJS({
         if (typeof idx !== "number")
           throw new Error(`Expected a valid index, not ${key}.`);
         const prev = this.items[idx];
-        if (identity.isScalar(prev) && Scalar.isScalarValue(value))
+        if (identity.isScalar(prev) && Scalar2.isScalarValue(value))
           prev.value = value;
         else
           this.items[idx] = value;
@@ -2331,14 +2331,14 @@ var require_string = __commonJS({
 var require_null = __commonJS({
   "node_modules/yaml/dist/schema/common/null.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var nullTag = {
       identify: (value) => value == null,
-      createNode: () => new Scalar.Scalar(null),
+      createNode: () => new Scalar2.Scalar(null),
       default: true,
       tag: "tag:yaml.org,2002:null",
       test: /^(?:~|[Nn]ull|NULL)?$/,
-      resolve: () => new Scalar.Scalar(null),
+      resolve: () => new Scalar2.Scalar(null),
       stringify: ({ source }, ctx) => typeof source === "string" && nullTag.test.test(source) ? source : ctx.options.nullStr
     };
     exports2.nullTag = nullTag;
@@ -2349,13 +2349,13 @@ var require_null = __commonJS({
 var require_bool = __commonJS({
   "node_modules/yaml/dist/schema/core/bool.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var boolTag = {
       identify: (value) => typeof value === "boolean",
       default: true,
       tag: "tag:yaml.org,2002:bool",
       test: /^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$/,
-      resolve: (str) => new Scalar.Scalar(str[0] === "t" || str[0] === "T"),
+      resolve: (str) => new Scalar2.Scalar(str[0] === "t" || str[0] === "T"),
       stringify({ source, value }, ctx) {
         if (source && boolTag.test.test(source)) {
           const sv = source[0] === "t" || source[0] === "T";
@@ -2400,7 +2400,7 @@ var require_stringifyNumber = __commonJS({
 var require_float = __commonJS({
   "node_modules/yaml/dist/schema/core/float.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
     var floatNaN = {
       identify: (value) => typeof value === "number",
@@ -2428,7 +2428,7 @@ var require_float = __commonJS({
       tag: "tag:yaml.org,2002:float",
       test: /^[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)$/,
       resolve(str) {
-        const node = new Scalar.Scalar(parseFloat(str));
+        const node = new Scalar2.Scalar(parseFloat(str));
         const dot = str.indexOf(".");
         if (dot !== -1 && str[str.length - 1] === "0")
           node.minFractionDigits = str.length - dot - 1;
@@ -2519,7 +2519,7 @@ var require_schema = __commonJS({
 var require_schema2 = __commonJS({
   "node_modules/yaml/dist/schema/json/schema.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var map = require_map();
     var seq = require_seq();
     function intIdentify(value) {
@@ -2536,7 +2536,7 @@ var require_schema2 = __commonJS({
       },
       {
         identify: (value) => value == null,
-        createNode: () => new Scalar.Scalar(null),
+        createNode: () => new Scalar2.Scalar(null),
         default: true,
         tag: "tag:yaml.org,2002:null",
         test: /^null$/,
@@ -2587,7 +2587,7 @@ var require_binary = __commonJS({
   "node_modules/yaml/dist/schema/yaml-1.1/binary.js"(exports2) {
     "use strict";
     var node_buffer = require("buffer");
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var stringifyString = require_stringifyString();
     var binary = {
       identify: (value) => value instanceof Uint8Array,
@@ -2631,15 +2631,15 @@ var require_binary = __commonJS({
         } else {
           throw new Error("This environment does not support writing binary tags; either Buffer or btoa is required");
         }
-        type ?? (type = Scalar.Scalar.BLOCK_LITERAL);
-        if (type !== Scalar.Scalar.QUOTE_DOUBLE) {
+        type ?? (type = Scalar2.Scalar.BLOCK_LITERAL);
+        if (type !== Scalar2.Scalar.QUOTE_DOUBLE) {
           const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
           const n = Math.ceil(str.length / lineWidth);
           const lines = new Array(n);
           for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
             lines[i] = str.substr(o, lineWidth);
           }
-          str = lines.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
+          str = lines.join(type === Scalar2.Scalar.BLOCK_LITERAL ? "\n" : " ");
         }
         return stringifyString.stringifyString({ comment, type, value: str }, ctx, onComment, onChompKeep);
       }
@@ -2654,7 +2654,7 @@ var require_pairs = __commonJS({
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var YAMLSeq = require_YAMLSeq();
     function resolvePairs(seq, onError) {
       if (identity.isSeq(seq)) {
@@ -2665,7 +2665,7 @@ var require_pairs = __commonJS({
           else if (identity.isMap(item)) {
             if (item.items.length > 1)
               onError("Each pair must have its own sequence indicator");
-            const pair = item.items[0] || new Pair.Pair(new Scalar.Scalar(null));
+            const pair = item.items[0] || new Pair.Pair(new Scalar2.Scalar(null));
             if (item.commentBefore)
               pair.key.commentBefore = pair.key.commentBefore ? `${item.commentBefore}
 ${pair.key.commentBefore}` : item.commentBefore;
@@ -2732,17 +2732,17 @@ var require_omap = __commonJS({
     "use strict";
     var identity = require_identity();
     var toJS = require_toJS();
-    var YAMLMap = require_YAMLMap();
+    var YAMLMap2 = require_YAMLMap();
     var YAMLSeq = require_YAMLSeq();
     var pairs = require_pairs();
     var YAMLOMap = class _YAMLOMap extends YAMLSeq.YAMLSeq {
       constructor() {
         super();
-        this.add = YAMLMap.YAMLMap.prototype.add.bind(this);
-        this.delete = YAMLMap.YAMLMap.prototype.delete.bind(this);
-        this.get = YAMLMap.YAMLMap.prototype.get.bind(this);
-        this.has = YAMLMap.YAMLMap.prototype.has.bind(this);
-        this.set = YAMLMap.YAMLMap.prototype.set.bind(this);
+        this.add = YAMLMap2.YAMLMap.prototype.add.bind(this);
+        this.delete = YAMLMap2.YAMLMap.prototype.delete.bind(this);
+        this.get = YAMLMap2.YAMLMap.prototype.get.bind(this);
+        this.has = YAMLMap2.YAMLMap.prototype.has.bind(this);
+        this.set = YAMLMap2.YAMLMap.prototype.set.bind(this);
         this.tag = _YAMLOMap.tag;
       }
       /**
@@ -2808,7 +2808,7 @@ var require_omap = __commonJS({
 var require_bool2 = __commonJS({
   "node_modules/yaml/dist/schema/yaml-1.1/bool.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     function boolStringify({ value, source }, ctx) {
       const boolObj = value ? trueTag : falseTag;
       if (source && boolObj.test.test(source))
@@ -2820,7 +2820,7 @@ var require_bool2 = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:bool",
       test: /^(?:Y|y|[Yy]es|YES|[Tt]rue|TRUE|[Oo]n|ON)$/,
-      resolve: () => new Scalar.Scalar(true),
+      resolve: () => new Scalar2.Scalar(true),
       stringify: boolStringify
     };
     var falseTag = {
@@ -2828,7 +2828,7 @@ var require_bool2 = __commonJS({
       default: true,
       tag: "tag:yaml.org,2002:bool",
       test: /^(?:N|n|[Nn]o|NO|[Ff]alse|FALSE|[Oo]ff|OFF)$/,
-      resolve: () => new Scalar.Scalar(false),
+      resolve: () => new Scalar2.Scalar(false),
       stringify: boolStringify
     };
     exports2.falseTag = falseTag;
@@ -2840,7 +2840,7 @@ var require_bool2 = __commonJS({
 var require_float2 = __commonJS({
   "node_modules/yaml/dist/schema/yaml-1.1/float.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
     var floatNaN = {
       identify: (value) => typeof value === "number",
@@ -2868,7 +2868,7 @@ var require_float2 = __commonJS({
       tag: "tag:yaml.org,2002:float",
       test: /^[-+]?(?:[0-9][0-9_]*)?\.[0-9_]*$/,
       resolve(str) {
-        const node = new Scalar.Scalar(parseFloat(str.replace(/_/g, "")));
+        const node = new Scalar2.Scalar(parseFloat(str.replace(/_/g, "")));
         const dot = str.indexOf(".");
         if (dot !== -1) {
           const f = str.substring(dot + 1).replace(/_/g, "");
@@ -2970,8 +2970,8 @@ var require_set = __commonJS({
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
-    var YAMLMap = require_YAMLMap();
-    var YAMLSet = class _YAMLSet extends YAMLMap.YAMLMap {
+    var YAMLMap2 = require_YAMLMap();
+    var YAMLSet = class _YAMLSet extends YAMLMap2.YAMLMap {
       constructor(schema) {
         super(schema);
         this.tag = _YAMLSet.tag;
@@ -2984,7 +2984,7 @@ var require_set = __commonJS({
           pair = new Pair.Pair(key.key, null);
         else
           pair = new Pair.Pair(key, null);
-        const prev = YAMLMap.findPair(this.items, pair.key);
+        const prev = YAMLMap2.findPair(this.items, pair.key);
         if (!prev)
           this.items.push(pair);
       }
@@ -2993,13 +2993,13 @@ var require_set = __commonJS({
        * Otherwise, returns the value of that Pair's key.
        */
       get(key, keepPair) {
-        const pair = YAMLMap.findPair(this.items, key);
+        const pair = YAMLMap2.findPair(this.items, key);
         return !keepPair && identity.isPair(pair) ? identity.isScalar(pair.key) ? pair.key.value : pair.key : pair;
       }
       set(key, value) {
         if (typeof value !== "boolean")
           throw new Error(`Expected boolean value for set(key, value) in a YAML set, not ${typeof value}`);
-        const prev = YAMLMap.findPair(this.items, key);
+        const prev = YAMLMap2.findPair(this.items, key);
         if (prev && !value) {
           this.items.splice(this.items.indexOf(prev), 1);
         } else if (!prev && value) {
@@ -3980,14 +3980,14 @@ var require_resolve_block_map = __commonJS({
   "node_modules/yaml/dist/compose/resolve-block-map.js"(exports2) {
     "use strict";
     var Pair = require_Pair();
-    var YAMLMap = require_YAMLMap();
+    var YAMLMap2 = require_YAMLMap();
     var resolveProps = require_resolve_props();
     var utilContainsNewline = require_util_contains_newline();
     var utilFlowIndentCheck = require_util_flow_indent_check();
     var utilMapIncludes = require_util_map_includes();
     var startColMsg = "All mapping items must start at the same column";
     function resolveBlockMap({ composeNode, composeEmptyNode }, ctx, bm, onError, tag) {
-      const NodeClass = tag?.nodeClass ?? YAMLMap.YAMLMap;
+      const NodeClass = tag?.nodeClass ?? YAMLMap2.YAMLMap;
       const map = new NodeClass(ctx.schema);
       if (ctx.atRoot)
         ctx.atRoot = false;
@@ -4183,7 +4183,7 @@ var require_resolve_flow_collection = __commonJS({
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
-    var YAMLMap = require_YAMLMap();
+    var YAMLMap2 = require_YAMLMap();
     var YAMLSeq = require_YAMLSeq();
     var resolveEnd = require_resolve_end();
     var resolveProps = require_resolve_props();
@@ -4192,9 +4192,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap = fc.start.source === "{";
-      const fcName = isMap ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap ? YAMLMap.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap2 = fc.start.source === "{";
+      const fcName = isMap2 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap2 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4230,7 +4230,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap2 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4270,7 +4270,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep2 && !props.found) {
+        if (!isMap2 && !sep2 && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4293,7 +4293,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap && !props.found && ctx.options.strict) {
+            if (!isMap2 && !props.found && ctx.options.strict) {
               if (sep2)
                 for (const st of sep2) {
                   if (st === valueProps.found)
@@ -4325,13 +4325,13 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap) {
+          if (isMap2) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
             map.items.push(pair);
           } else {
-            const map = new YAMLMap.YAMLMap(ctx.schema);
+            const map = new YAMLMap2.YAMLMap(ctx.schema);
             map.flow = true;
             map.items.push(pair);
             const endRange = (valueNode ?? keyNode).range;
@@ -4341,7 +4341,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap ? "}" : "]";
+      const expectedEnd = isMap2 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -4376,8 +4376,8 @@ var require_compose_collection = __commonJS({
   "node_modules/yaml/dist/compose/compose-collection.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var Scalar = require_Scalar();
-    var YAMLMap = require_YAMLMap();
+    var Scalar2 = require_Scalar();
+    var YAMLMap2 = require_YAMLMap();
     var YAMLSeq = require_YAMLSeq();
     var resolveBlockMap = require_resolve_block_map();
     var resolveBlockSeq = require_resolve_block_seq();
@@ -4405,7 +4405,7 @@ var require_compose_collection = __commonJS({
         }
       }
       const expType = token.type === "block-map" ? "map" : token.type === "block-seq" ? "seq" : token.start.source === "{" ? "map" : "seq";
-      if (!tagToken || !tagName || tagName === "!" || tagName === YAMLMap.YAMLMap.tagName && expType === "map" || tagName === YAMLSeq.YAMLSeq.tagName && expType === "seq") {
+      if (!tagToken || !tagName || tagName === "!" || tagName === YAMLMap2.YAMLMap.tagName && expType === "map" || tagName === YAMLSeq.YAMLSeq.tagName && expType === "seq") {
         return resolveCollection(CN, ctx, token, onError, tagName);
       }
       let tag = ctx.schema.tags.find((t) => t.tag === tagName && t.collection === expType);
@@ -4425,7 +4425,7 @@ var require_compose_collection = __commonJS({
       }
       const coll = resolveCollection(CN, ctx, token, onError, tagName, tag);
       const res = tag.resolve?.(coll, (msg) => onError(tagToken, "TAG_RESOLVE_FAILED", msg), ctx.options) ?? coll;
-      const node = identity.isNode(res) ? res : new Scalar.Scalar(res);
+      const node = identity.isNode(res) ? res : new Scalar2.Scalar(res);
       node.range = coll.range;
       node.tag = tagName;
       if (tag?.format)
@@ -4440,13 +4440,13 @@ var require_compose_collection = __commonJS({
 var require_resolve_block_scalar = __commonJS({
   "node_modules/yaml/dist/compose/resolve-block-scalar.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     function resolveBlockScalar(ctx, scalar, onError) {
       const start = scalar.offset;
       const header = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
       if (!header)
         return { value: "", type: null, comment: "", range: [start, start, start] };
-      const type = header.mode === ">" ? Scalar.Scalar.BLOCK_FOLDED : Scalar.Scalar.BLOCK_LITERAL;
+      const type = header.mode === ">" ? Scalar2.Scalar.BLOCK_FOLDED : Scalar2.Scalar.BLOCK_LITERAL;
       const lines = scalar.source ? splitLines(scalar.source) : [];
       let chompStart = lines.length;
       for (let i = lines.length - 1; i >= 0; --i) {
@@ -4508,7 +4508,7 @@ var require_resolve_block_scalar = __commonJS({
           onError(offset - content.length - (crlf ? 2 : 1), "BAD_INDENT", message);
           indent = "";
         }
-        if (type === Scalar.Scalar.BLOCK_LITERAL) {
+        if (type === Scalar2.Scalar.BLOCK_LITERAL) {
           value += sep2 + indent.slice(trimIndent) + content;
           sep2 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
@@ -4623,7 +4623,7 @@ var require_resolve_block_scalar = __commonJS({
 var require_resolve_flow_scalar = __commonJS({
   "node_modules/yaml/dist/compose/resolve-flow-scalar.js"(exports2) {
     "use strict";
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var resolveEnd = require_resolve_end();
     function resolveFlowScalar(scalar, strict, onError) {
       const { offset, type, source, end } = scalar;
@@ -4632,15 +4632,15 @@ var require_resolve_flow_scalar = __commonJS({
       const _onError = (rel, code, msg) => onError(offset + rel, code, msg);
       switch (type) {
         case "scalar":
-          _type = Scalar.Scalar.PLAIN;
+          _type = Scalar2.Scalar.PLAIN;
           value = plainValue(source, _onError);
           break;
         case "single-quoted-scalar":
-          _type = Scalar.Scalar.QUOTE_SINGLE;
+          _type = Scalar2.Scalar.QUOTE_SINGLE;
           value = singleQuotedValue(source, _onError);
           break;
         case "double-quoted-scalar":
-          _type = Scalar.Scalar.QUOTE_DOUBLE;
+          _type = Scalar2.Scalar.QUOTE_DOUBLE;
           value = doubleQuotedValue(source, _onError);
           break;
         /* istanbul ignore next should not happen */
@@ -4845,7 +4845,7 @@ var require_compose_scalar = __commonJS({
   "node_modules/yaml/dist/compose/compose-scalar.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var Scalar = require_Scalar();
+    var Scalar2 = require_Scalar();
     var resolveBlockScalar = require_resolve_block_scalar();
     var resolveFlowScalar = require_resolve_flow_scalar();
     function composeScalar(ctx, token, tagToken, onError) {
@@ -4863,11 +4863,11 @@ var require_compose_scalar = __commonJS({
       let scalar;
       try {
         const res = tag.resolve(value, (msg) => onError(tagToken ?? token, "TAG_RESOLVE_FAILED", msg), ctx.options);
-        scalar = identity.isScalar(res) ? res : new Scalar.Scalar(res);
+        scalar = identity.isScalar(res) ? res : new Scalar2.Scalar(res);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         onError(tagToken ?? token, "TAG_RESOLVE_FAILED", msg);
-        scalar = new Scalar.Scalar(value);
+        scalar = new Scalar2.Scalar(value);
       }
       scalar.range = range;
       scalar.source = value;
@@ -6311,7 +6311,7 @@ var require_lexer = __commonJS({
 var require_line_counter = __commonJS({
   "node_modules/yaml/dist/parse/line-counter.js"(exports2) {
     "use strict";
-    var LineCounter = class {
+    var LineCounter2 = class {
       constructor() {
         this.lineStarts = [];
         this.addNewLine = (offset) => this.lineStarts.push(offset);
@@ -6334,7 +6334,7 @@ var require_line_counter = __commonJS({
         };
       }
     };
-    exports2.LineCounter = LineCounter;
+    exports2.LineCounter = LineCounter2;
   }
 });
 
@@ -7242,7 +7242,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument3(source, options = {}) {
+    function parseDocument4(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7261,14 +7261,14 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse2(src, reviver, options) {
+    function parse3(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument3(src, options);
+      const doc = parseDocument4(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7302,9 +7302,9 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports2.parse = parse2;
+    exports2.parse = parse3;
     exports2.parseAllDocuments = parseAllDocuments;
-    exports2.parseDocument = parseDocument3;
+    exports2.parseDocument = parseDocument4;
     exports2.stringify = stringify;
   }
 });
@@ -7320,8 +7320,8 @@ var require_dist = __commonJS({
     var Alias = require_Alias();
     var identity = require_identity();
     var Pair = require_Pair();
-    var Scalar = require_Scalar();
-    var YAMLMap = require_YAMLMap();
+    var Scalar2 = require_Scalar();
+    var YAMLMap2 = require_YAMLMap();
     var YAMLSeq = require_YAMLSeq();
     var cst = require_cst();
     var lexer = require_lexer();
@@ -7345,8 +7345,8 @@ var require_dist = __commonJS({
     exports2.isScalar = identity.isScalar;
     exports2.isSeq = identity.isSeq;
     exports2.Pair = Pair.Pair;
-    exports2.Scalar = Scalar.Scalar;
-    exports2.YAMLMap = YAMLMap.YAMLMap;
+    exports2.Scalar = Scalar2.Scalar;
+    exports2.YAMLMap = YAMLMap2.YAMLMap;
     exports2.YAMLSeq = YAMLSeq.YAMLSeq;
     exports2.CST = cst;
     exports2.Lexer = lexer.Lexer;
@@ -7364,10 +7364,106 @@ var require_dist = __commonJS({
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var import_fs = require("fs");
 var import_path2 = require("path");
-var import_yaml5 = __toESM(require_dist());
+var import_yaml6 = __toESM(require_dist());
+
+// src/lib/alertRunbookUrl/alertRunbookUrl.ts
+var import_yaml = __toESM(require_dist());
+var RUNBOOK_SOURCE_LABEL = "runbook_source";
+var RUNBOOK_BASE_LABEL = "runbook_base_url";
+var RUNBOOK_BASE_ENV = "RUNBOOKS_PUBLIC_URL";
+var RUNBOOK_BASE_VALUE = `\${${RUNBOOK_BASE_ENV}}`;
+var RUNBOOK_URL_ANNOTATION = "runbook_url";
+function runbookRedirectPath(sourceKey, ruleUid) {
+  return `/runbooks/v1/alerts/${encodeURIComponent(ruleUid)}/runbook?source=${encodeURIComponent(sourceKey)}`;
+}
+function runbookUrlAnnotation(sourceKey, ruleUid) {
+  return `{{ index $labels "${RUNBOOK_BASE_LABEL}" }}${runbookRedirectPath(sourceKey, ruleUid)}`;
+}
+function parse(text3) {
+  const lines = new import_yaml.LineCounter();
+  return { doc: (0, import_yaml.parseDocument)(text3, { lineCounter: lines }), lines };
+}
+var scalarText = (v) => {
+  const raw = v instanceof import_yaml.Scalar ? v.value : v;
+  return typeof raw === "string" && raw !== "" ? raw : typeof raw === "number" ? String(raw) : null;
+};
+function ruleNodes(doc, lines) {
+  if (doc.errors.length > 0) return `not valid YAML: ${doc.errors[0].message}`;
+  const root = doc.contents;
+  if (root === null) return [];
+  if (!(0, import_yaml.isMap)(root)) return "expected a mapping at the top level";
+  const groups = root.get("groups", true);
+  if (groups === void 0) return [];
+  if (!(0, import_yaml.isSeq)(groups)) return "`groups` is not a list";
+  const nodes = [];
+  for (const group of groups.items) {
+    if (!(0, import_yaml.isMap)(group)) continue;
+    const rules = group.get("rules", true);
+    if (!(0, import_yaml.isSeq)(rules)) continue;
+    for (const rule of rules.items) {
+      if (!(0, import_yaml.isMap)(rule)) continue;
+      const uid = scalarText(rule.get("uid", true));
+      if (uid !== null) nodes.push({ uid, rule, line: lines.linePos(rule.range[0]).line });
+    }
+  }
+  return nodes;
+}
+function child(rule, key) {
+  const node = rule.get(key, true);
+  return (0, import_yaml.isMap)(node) ? node : null;
+}
+function issuesOf(nodes, sourceKey) {
+  return nodes.flatMap(({ uid, rule, line }) => problems(rule, uid, sourceKey).map((message) => ({ uid, line, message })));
+}
+function problems(rule, uid, sourceKey) {
+  const found = [];
+  const labels = child(rule, "labels");
+  const source = scalarText(labels?.get(RUNBOOK_SOURCE_LABEL, true));
+  if (source === null) found.push(`label ${RUNBOOK_SOURCE_LABEL} is missing`);
+  else if (source !== sourceKey) found.push(`label ${RUNBOOK_SOURCE_LABEL} is "${source}", expected "${sourceKey}"`);
+  const base = scalarText(labels?.get(RUNBOOK_BASE_LABEL, true));
+  if (base === null) found.push(`label ${RUNBOOK_BASE_LABEL} is missing`);
+  else if (base !== RUNBOOK_BASE_VALUE) found.push(`label ${RUNBOOK_BASE_LABEL} is "${base}", expected "${RUNBOOK_BASE_VALUE}"`);
+  const url = scalarText(child(rule, "annotations")?.get(RUNBOOK_URL_ANNOTATION, true));
+  const expected = runbookUrlAnnotation(sourceKey, uid);
+  if (url === null) found.push(`${RUNBOOK_URL_ANNOTATION} is missing`);
+  else if (url !== expected) found.push(`${RUNBOOK_URL_ANNOTATION} is "${url}", expected "${expected}"`);
+  return found;
+}
+function checkAlertRunbookUrls(text3, sourceKey) {
+  const { doc, lines } = parse(text3);
+  const nodes = ruleNodes(doc, lines);
+  if (typeof nodes === "string") return { rules: 0, issues: [], error: nodes };
+  return { rules: nodes.length, issues: issuesOf(nodes, sourceKey) };
+}
+function ensure(rule, mapKey, key, value) {
+  let map = child(rule, mapKey);
+  if (map === null) {
+    map = new import_yaml.YAMLMap();
+    rule.set(mapKey, map);
+  }
+  if (scalarText(map.get(key, true)) !== value.value) map.set(key, value);
+}
+function annotateAlertRunbookUrls(text3, sourceKey) {
+  const { doc, lines } = parse(text3);
+  const nodes = ruleNodes(doc, lines);
+  if (typeof nodes === "string") return { text: text3, rules: 0, issues: [], changed: [], error: nodes };
+  const issues = issuesOf(nodes, sourceKey);
+  const changed = [...new Set(issues.map((i) => i.uid))];
+  if (changed.length === 0) return { text: text3, rules: nodes.length, issues, changed };
+  for (const { uid, rule } of nodes) {
+    if (!changed.includes(uid)) continue;
+    ensure(rule, "labels", RUNBOOK_SOURCE_LABEL, new import_yaml.Scalar(sourceKey));
+    ensure(rule, "labels", RUNBOOK_BASE_LABEL, new import_yaml.Scalar(RUNBOOK_BASE_VALUE));
+    const url = new import_yaml.Scalar(runbookUrlAnnotation(sourceKey, uid));
+    url.type = import_yaml.Scalar.QUOTE_SINGLE;
+    ensure(rule, "annotations", RUNBOOK_URL_ANNOTATION, url);
+  }
+  return { text: doc.toString({ lineWidth: 0 }), rules: nodes.length, issues, changed };
+}
 
 // src/lib/grafanaAlerting/grafanaAlerting.ts
-var import_yaml = __toESM(require_dist());
+var import_yaml2 = __toESM(require_dist());
 var ALERTING_DIR = "grafana/provisioning/alerting";
 var YAML_PATH_PATTERN = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.ya?ml$/;
 function isYamlPath(path) {
@@ -7390,7 +7486,7 @@ function stringMap(v) {
 function parseAlertRules(source) {
   let doc;
   try {
-    doc = (0, import_yaml.parse)(source);
+    doc = (0, import_yaml2.parse)(source);
   } catch (e) {
     return { rules: [], error: `not valid YAML: ${e.message}`, problems: [] };
   }
@@ -7399,16 +7495,16 @@ function parseAlertRules(source) {
   if (doc.groups === void 0) return { rules: [], problems: [] };
   if (!Array.isArray(doc.groups)) return { rules: [], error: "`groups` is not a list", problems: [] };
   const rules = [];
-  const problems = [];
+  const problems2 = [];
   doc.groups.forEach((g, gi) => {
     if (!isObject(g) || !Array.isArray(g.rules)) {
-      problems.push(`groups[${gi}] has no rules list`);
+      problems2.push(`groups[${gi}] has no rules list`);
       return;
     }
     g.rules.forEach((r, ri) => {
       const uid = isObject(r) ? text(r.uid) : null;
       if (!isObject(r) || uid === null) {
-        problems.push(`groups[${gi}].rules[${ri}] has no uid`);
+        problems2.push(`groups[${gi}].rules[${ri}] has no uid`);
         return;
       }
       rules.push({
@@ -7424,14 +7520,14 @@ function parseAlertRules(source) {
       });
     });
   });
-  return { rules, problems };
+  return { rules, problems: problems2 };
 }
 
 // src/lib/runbookLint/runbookLint.ts
 var import_path = require("path");
 
 // src/lib/procedureStructure/procedureStructure.ts
-var import_yaml3 = __toESM(require_dist());
+var import_yaml4 = __toESM(require_dist());
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -11475,7 +11571,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // src/lib/runbookManifest/runbookManifest.ts
-var import_yaml2 = __toESM(require_dist());
+var import_yaml3 = __toESM(require_dist());
 
 // node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
@@ -11678,7 +11774,7 @@ function validateRunbookManifest(value) {
   return { ok: false, issues: result.error.issues.map((i) => ({ path: i.path, message: i.message })) };
 }
 function parseRunbookManifest(text3) {
-  const doc = (0, import_yaml2.parseDocument)(text3, { prettyErrors: false });
+  const doc = (0, import_yaml3.parseDocument)(text3, { prettyErrors: false });
   if (doc.errors.length > 0) {
     return { ok: false, issues: doc.errors.map((e) => ({ path: [], message: `YAML: ${e.message}` })) };
   }
@@ -11739,7 +11835,7 @@ function splitFrontMatter(lines) {
   return { yaml: lines.slice(1, end).join("\n"), start: end + 1 };
 }
 function readFrontMatter(yaml, issues) {
-  const doc = (0, import_yaml3.parseDocument)(yaml);
+  const doc = (0, import_yaml4.parseDocument)(yaml);
   if (doc.errors.length > 0) {
     issues.push({ message: `front matter is not valid YAML: ${doc.errors[0].message.split("\n")[0]}`, line: 1 });
     return {};
@@ -11888,6 +11984,11 @@ var LINT_RULES = {
   "link-resolves": "error",
   /** A Grafana alert's `file` is missing, unreadable or has no rule with its `ruleUid`. */
   "alert-rule-exists": "error",
+  /**
+   * A provisioned Grafana rule lacks the generated `runbook_url` annotation or
+   * `runbook_base_url` label (src/lib/alertRunbookUrl; fix: `agrippa-runbook annotate`).
+   */
+  "alert-has-runbook-url": "error",
   /** A dashboard's `path` is not in the bundle. */
   "dashboard-file-exists": "error",
   /** A Grafana alert's `name` differs from the provisioned rule's title. */
@@ -11979,6 +12080,18 @@ function lintAlerts(m, bundle, scope) {
   });
   return issues;
 }
+function lintRunbookUrls(m, bundle, files) {
+  const issues = [];
+  for (const file of [...new Set(files)].sort()) {
+    const text3 = bundle.read(file);
+    if (text3 === void 0) continue;
+    const check = checkAlertRunbookUrls(text3, m.key);
+    for (const i of check.issues) {
+      issues.push(issue("alert-has-runbook-url", [], `rule "${i.uid}": ${i.message} (run agrippa-runbook annotate)`, { file, line: i.line }));
+    }
+  }
+  return issues;
+}
 function lintProcedures(m, bundle, scope) {
   const issues = [];
   const ids = new Set(m.procedures.map((p) => p.id));
@@ -12034,6 +12147,10 @@ function lintRunbook(m, bundle, options = {}) {
     });
   }
   issues.push(...lintProcedures(m, bundle, scope));
+  if (scope === "repo") {
+    const named = m.alerts.flatMap((a) => a.source.type === "grafana" ? [a.source.file] : []);
+    issues.push(...lintRunbookUrls(m, bundle, options.alertingFiles ?? named));
+  }
   return summarize(issues, m);
 }
 function lintRunbookSource(text3, bundle, options = {}) {
@@ -12061,7 +12178,7 @@ function formatLintJson(result) {
 }
 
 // src/lib/techInventory/techInventory.ts
-var import_yaml4 = __toESM(require_dist());
+var import_yaml5 = __toESM(require_dist());
 var TECH_INVENTORY_VERSION = 1;
 var TECH_SOURCES = ["runbook.yaml", "package.json", "package-lock.json", "deploy.yaml", "Dockerfile"];
 var INVENTORY_DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
@@ -12204,7 +12321,7 @@ function parseLockfile(text3, names) {
   return resolved;
 }
 function parseDeployYaml(text3) {
-  const doc = (0, import_yaml4.parse)(text3);
+  const doc = (0, import_yaml5.parse)(text3);
   if (!isObject2(doc)) throw new Error("expected a YAML mapping");
   const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
   const datastores = Array.isArray(deps.datastores) ? deps.datastores.filter((d) => typeof d === "string") : [];
@@ -12281,11 +12398,11 @@ function clientFor(libraries, kindOf, kind) {
 var union = (...lists) => TECH_SOURCES.filter((s) => lists.some((l) => l.includes(s)));
 function deriveTechnologyInventory(read) {
   const warnings = [];
-  const attempt = (path, parse2) => {
+  const attempt = (path, parse3) => {
     const content = read(path);
     if (content === void 0) return null;
     try {
-      return parse2(content);
+      return parse3(content);
     } catch (err) {
       warnings.push(`${path}: ${err.message}`);
       return null;
@@ -12349,11 +12466,13 @@ function deriveTechnologyInventory(read) {
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var USAGE = `Usage: agrippa-runbook lint [dir|runbook.yaml] [--format text|json]
        agrippa-runbook payload [dir|runbook.yaml]
+       agrippa-runbook annotate [dir|runbook.yaml|alerts.yaml ...] [--source <key>] [--check]
 
 lint     Lints a run book: runbook.yaml against its schema, then every alert
          has a procedure, every dependency a failure mode, every procedure ref
          and file resolves, links inside procedures resolve and Grafana alert
-         rules exist.
+         rules exist and every provisioned rule carries its generated
+         runbook_url.
 payload  Prints { manifest, bundle, inventory } as JSON for
          PUT /sources/:key/versions/:version: runbook.yaml as JSON, every
          procedures[].path with its markdown, the Grafana alert rule files
@@ -12363,8 +12482,19 @@ payload  Prints { manifest, bundle, inventory } as JSON for
          to runbook.yaml (missing files leave their part empty; unreadable ones
          are warned about on stderr).
 
+annotate Writes the generated runbook_url annotation (and the
+         runbook_source label, and runbook_base_url which Grafana fills from
+         $RUNBOOKS_PUBLIC_URL) into
+         every rule of the Grafana alerting files: a directory's
+         grafana/provisioning/alerting/*.yaml (plus the files its runbook.yaml
+         alerts name), or the YAML files given. With --check it changes nothing
+         and exits 1 when a rule lacks it or carries another value (CI).
+
   dir            directory holding runbook.yaml, or the manifest file itself (default: .)
   --format       lint only: text (default) or json
+  --source       annotate only: the run book source key (default: runbook.yaml's key;
+                 required when there is no runbook.yaml)
+  --check        annotate only: report, do not write
   -h, --help     show this help
 
 Exit codes: 0 no errors (warnings allowed), 1 lint errors / payload cannot be
@@ -12427,7 +12557,12 @@ ${USAGE}`);
   }
   const manifestPath = findManifest("lint", parsed.target, io);
   if (manifestPath === null) return 2;
-  const result = lintRunbookSource((0, import_fs.readFileSync)(manifestPath, "utf8"), directoryBundle((0, import_path2.dirname)(manifestPath)));
+  const text3 = (0, import_fs.readFileSync)(manifestPath, "utf8");
+  const parsedManifest = parseRunbookManifest(text3);
+  const named = parsedManifest.ok ? grafanaAlertFiles(parsedManifest.manifest) : [];
+  const result = lintRunbookSource(text3, directoryBundle((0, import_path2.dirname)(manifestPath)), {
+    alertingFiles: alertingFiles((0, import_path2.dirname)(manifestPath), named)
+  });
   io.stdout(parsed.format === "json" ? formatLintJson(result) : formatLintText(result, (0, import_path2.basename)(manifestPath)));
   return result.ok ? 0 : 1;
 }
@@ -12435,6 +12570,106 @@ function alertingFiles(root, alertFiles) {
   const dir = (0, import_path2.join)(root, ...ALERTING_DIR.split("/"));
   const listed = (0, import_fs.existsSync)(dir) && (0, import_fs.statSync)(dir).isDirectory() ? (0, import_fs.readdirSync)(dir).map((name2) => `${ALERTING_DIR}/${name2}`).filter(isAlertingFile) : [];
   return [.../* @__PURE__ */ new Set([...listed, ...alertFiles.filter(isYamlPath)])].sort();
+}
+function grafanaAlertFiles(manifest) {
+  return manifest.alerts.flatMap((a) => a.source.type === "grafana" && a.source.file !== void 0 ? [a.source.file] : []);
+}
+function parseAnnotateArgs(args) {
+  const out = { targets: [], check: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--check") {
+      out.check = true;
+    } else if (arg === "--source" || arg.startsWith("--source=")) {
+      const value = arg === "--source" ? args[++i] : arg.slice("--source=".length);
+      if (value === void 0 || !/^[a-z0-9][a-z0-9-]*$/.test(value)) return `--source must be a source key, got ${value ?? "nothing"}`;
+      out.source = value;
+    } else if (arg.startsWith("-")) {
+      return `unknown option ${arg}`;
+    } else {
+      out.targets.push(arg);
+    }
+  }
+  if (out.targets.length === 0) out.targets.push(".");
+  return out;
+}
+function annotateFiles(parsed, io) {
+  const files = [];
+  for (const targetArg of parsed.targets) {
+    const target = (0, import_path2.resolve)(io.cwd, targetArg);
+    if (!(0, import_fs.existsSync)(target)) return `${target} not found`;
+    const isDir = (0, import_fs.statSync)(target).isDirectory();
+    const root = isDir ? target : (0, import_path2.basename)(target) === "runbook.yaml" ? (0, import_path2.dirname)(target) : null;
+    let key = parsed.source;
+    let paths;
+    if (root === null) {
+      paths = [target];
+    } else {
+      const manifestPath = (0, import_path2.join)(root, "runbook.yaml");
+      let named = [];
+      if ((0, import_fs.existsSync)(manifestPath)) {
+        const manifest = parseRunbookManifest((0, import_fs.readFileSync)(manifestPath, "utf8"));
+        if (!manifest.ok) return `${manifestPath} is not a valid run book manifest (run agrippa-runbook lint)`;
+        key ??= manifest.manifest.key;
+        named = grafanaAlertFiles(manifest.manifest);
+      }
+      paths = alertingFiles(root, named).map((p) => (0, import_path2.join)(root, ...p.split("/"))).filter((p) => (0, import_fs.existsSync)(p));
+      if (paths.length === 0) return `no Grafana alerting files in ${root}`;
+    }
+    if (key === void 0) return `${targetArg}: no runbook.yaml to take the source key from; pass --source <key>`;
+    for (const path of paths) files.push({ path, display: (0, import_path2.relative)(io.cwd, path), key });
+  }
+  return files;
+}
+function annotate(args, io) {
+  const parsed = parseAnnotateArgs(args);
+  const files = typeof parsed === "string" ? parsed : annotateFiles(parsed, io);
+  if (typeof files === "string") {
+    io.stderr(`agrippa-runbook annotate: ${files}
+
+${USAGE}`);
+    return 2;
+  }
+  const check = parsed.check;
+  let failed = false;
+  let problems2 = 0;
+  let rules = 0;
+  for (const file of files) {
+    const text3 = (0, import_fs.readFileSync)(file.path, "utf8");
+    if (check) {
+      const result2 = checkAlertRunbookUrls(text3, file.key);
+      if (result2.error !== void 0) {
+        io.stderr(`agrippa-runbook annotate: ${file.display} is ${result2.error}
+`);
+        failed = true;
+        continue;
+      }
+      rules += result2.rules;
+      problems2 += result2.issues.length;
+      io.stdout(result2.issues.map((i) => `${file.display}:${i.line}  error  rule "${i.uid}": ${i.message}  [alert-has-runbook-url]
+`).join(""));
+      continue;
+    }
+    const result = annotateAlertRunbookUrls(text3, file.key);
+    if (result.error !== void 0) {
+      io.stderr(`agrippa-runbook annotate: ${file.display} is ${result.error}
+`);
+      failed = true;
+    } else if (result.changed.length > 0) {
+      (0, import_fs.writeFileSync)(file.path, result.text);
+      io.stdout(`${file.display}: annotated ${result.changed.length} of ${result.rules} rules (source ${file.key})
+`);
+    } else {
+      io.stdout(`${file.display}: ${result.rules} rules up to date (source ${file.key})
+`);
+    }
+  }
+  if (check) {
+    io.stdout(problems2 === 0 ? `runbook_url: ${rules} rules in ${files.length} file${files.length === 1 ? "" : "s"}, no problems
+` : `runbook_url: ${problems2} problems; run agrippa-runbook annotate to fix
+`);
+  }
+  return failed || problems2 > 0 ? 1 : 0;
 }
 function payload(args, io) {
   const unknown = args.find((a) => a.startsWith("-"));
@@ -12468,7 +12703,7 @@ ${USAGE}`);
 `).join(""));
     return 1;
   }
-  const named = parsed.manifest.alerts.flatMap((a) => a.source.type === "grafana" ? [a.source.file] : []);
+  const named = grafanaAlertFiles(parsed.manifest);
   for (const path of alertingFiles((0, import_path2.dirname)(manifestPath), named)) {
     const yaml = files.read(path);
     if (yaml !== void 0) bundle[path] = yaml;
@@ -12476,7 +12711,7 @@ ${USAGE}`);
   const derived = deriveTechnologyInventory(files.read);
   io.stderr(derived.warnings.map((w) => `agrippa-runbook payload: warning: ${w}
 `).join(""));
-  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml5.parse)(text3), bundle, inventory: derived.inventory })}
+  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml6.parse)(text3), bundle, inventory: derived.inventory })}
 `);
   return 0;
 }
@@ -12486,12 +12721,12 @@ function runCli(argv, io) {
     (command === void 0 ? io.stderr : io.stdout)(USAGE);
     return command === void 0 ? 2 : 0;
   }
-  if (command === "lint" || command === "payload") {
+  if (command === "lint" || command === "payload" || command === "annotate") {
     if (rest.includes("-h") || rest.includes("--help")) {
       io.stdout(USAGE);
       return 0;
     }
-    return command === "lint" ? lint(rest, io) : payload(rest, io);
+    return command === "lint" ? lint(rest, io) : command === "payload" ? payload(rest, io) : annotate(rest, io);
   }
   io.stderr(`agrippa-runbook: unknown command ${command}
 

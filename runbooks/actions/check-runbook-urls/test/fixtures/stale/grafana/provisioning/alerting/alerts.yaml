@@ -1,0 +1,13 @@
+# A rule whose runbook_url still points at markdown on GitHub (before 4.3).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: service-slos
+    folder: Agrippa
+    rules:
+      - uid: availability-drop
+        title: Drop in Availability
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/agrippa-io/node-demo/blob/main/docs/runbooks/availability-drop.md
