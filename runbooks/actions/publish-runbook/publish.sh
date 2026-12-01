@@ -122,7 +122,8 @@ API="${RUNBOOKS_API_URL:-}"
 URL="${API%/}/sources/$(jq -rn --arg v "$KEY" '$v | @uri')/versions/$(jq -rn --arg v "$VERSION" '$v | @uri')"
 
 if [ "${RUNBOOK_DRY_RUN:-false}" = true ]; then
-  echo "publish-runbook (dry run): PUT ${API:+$URL}${API:-<api-url>/sources/$KEY/versions/$VERSION}"
+  if [ -n "$API" ]; then SHOWN="$URL"; else SHOWN="<api-url>/sources/$KEY/versions/$VERSION"; fi
+  echo "publish-runbook (dry run): PUT $SHOWN"
   jq '.manifest = "<\(.manifest | tostring | length) bytes>" | .bundle |= with_entries(.value = "<\(.value | length) bytes>")' "$BODY"
   out outcome dry-run
   exit 0
@@ -132,7 +133,8 @@ TOKEN="${RUNBOOKS_TOKEN:-}"
 HAS_CLIENT=false
 if [ -n "${RUNBOOKS_TOKEN_URL:-}" ] && [ -n "${RUNBOOKS_CLIENT_ID:-}" ] && [ -n "${RUNBOOKS_CLIENT_SECRET:-}" ]; then HAS_CLIENT=true; fi
 if [ -z "$API" ] || { [ -z "$TOKEN" ] && [ "$HAS_CLIENT" = false ]; }; then
-  echo "::notice::publish-runbook: not published: ${API:+no runbooks:publish credentials (token, or token-url + client-id + client-secret)}${API:-no api-url}. Lint passed; $KEY@$VERSION ($FILES procedure file(s)) publishes once they are configured."
+  if [ -z "$API" ]; then MISSING="no api-url"; else MISSING="no runbooks:publish credentials (token, or token-url + client-id + client-secret)"; fi
+  echo "::notice::publish-runbook: not published: $MISSING. Lint passed; $KEY@$VERSION ($FILES procedure file(s)) publishes once they are configured."
   out outcome skipped
   exit 0
 fi

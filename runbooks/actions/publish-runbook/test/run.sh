@@ -99,14 +99,14 @@ run "${PUSH[@]}" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = skipped ] 
   && grep -q '::notice::publish-runbook: not published: no api-url. Lint passed; node-demo@1.2.3+abcdef0' "$WORK/stdout" \
   && [ "$(requests)" = "$n" ] && pass "no api-url: notice, skipped, succeeds" || fail "skip without url"
 run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN_URL="http://127.0.0.1:$PORT/token" RUNBOOKS_CLIENT_ID=ci \
-  && [ "$(output outcome)" = skipped ] && grep -q 'not published: no runbooks:publish credentials' "$WORK/stdout" \
+  && [ "$(output outcome)" = skipped ] && grep -q 'not published: no runbooks:publish credentials (token, or token-url + client-id + client-secret)\. Lint passed' "$WORK/stdout" \
   && [ "$(requests)" = "$n" ] && pass "no client secret: notice, skipped, succeeds" || fail "skip without credentials"
 
 run "${PUSH[@]}" RUNBOOK_DRY_RUN=true RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = dry-run ] \
-  && grep -qF "PUT http://127.0.0.1:$PORT/runbooks/v1/sources/node-demo/versions/1.2.3%2Babcdef0" "$WORK/stdout" \
+  && grep -qx "publish-runbook (dry run): PUT http://127.0.0.1:$PORT/runbooks/v1/sources/node-demo/versions/1.2.3%2Babcdef0" "$WORK/stdout" \
   && grep -q '"docs/runbooks/down.md": "<' "$WORK/stdout" && [ "$(requests)" = "$n" ] \
   && pass "dry run: prints the request, sends nothing" || fail "dry run"
-run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && grep -qF "PUT <api-url>/sources/node-demo/versions/1.2.3+abcdef0" "$WORK/stdout" \
+run "${PUSH[@]}" RUNBOOK_DRY_RUN=true && grep -qxF "publish-runbook (dry run): PUT <api-url>/sources/node-demo/versions/1.2.3+abcdef0" "$WORK/stdout" \
   && pass "dry run without an api-url" || fail "dry run without url"
 
 # --- server answers -------------------------------------------------------
