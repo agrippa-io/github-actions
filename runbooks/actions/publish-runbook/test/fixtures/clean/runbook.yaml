@@ -9,6 +9,10 @@ alerts:
     severity: critical
     source: { type: expression, datasource: prometheus, expression: 'up == 0' }
     procedure: down
+  - name: Drop in Availability
+    severity: critical
+    source: { type: grafana, file: grafana/provisioning/alerting/alerts.yaml, ruleUid: availability-drop }
+    procedure: down
 procedures:
   - { id: down, title: Down, path: docs/runbooks/down.md }
   - { id: spare, title: Spare, path: docs/runbooks/spare.md }

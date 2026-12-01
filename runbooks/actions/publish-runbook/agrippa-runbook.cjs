@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@8f1fd50a915d2e950c2c6e7e8de7a85532551a93 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@0d73e165e180371423602246a6bb193d6d51a34b by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -998,14 +998,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text3, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text2;
+        return text3;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text2.length <= endStep)
-        return text2;
+      if (text3.length <= endStep)
+        return text3;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1022,14 +1022,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text2, i, indent.length);
+        i = consumeMoreIndentedLines(text3, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text2[i += 1]; ) {
+      for (let ch; ch = text3[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text2[i + 1]) {
+          switch (text3[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1046,12 +1046,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text2, i, indent.length);
+            i = consumeMoreIndentedLines(text3, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text2[i + 1];
+            const next = text3[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1063,12 +1063,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text2[i += 1];
+                ch = text3[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text2;
+                return text3;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1083,39 +1083,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text2;
+        return text3;
       if (onFold)
         onFold();
-      let res = text2.slice(0, folds[0]);
+      let res = text3.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text2.length;
+        const end2 = folds[i2 + 1] || text3.length;
         if (fold === 0)
           res = `
-${indent}${text2.slice(0, end2)}`;
+${indent}${text3.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text2[fold]}\\`;
+            res += `${text3[fold]}\\`;
           res += `
-${indent}${text2.slice(fold + 1, end2)}`;
+${indent}${text3.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text2, i, indent) {
+    function consumeMoreIndentedLines(text3, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text2[start];
+      let ch = text3[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text2[++i];
+          ch = text3[++i];
         } else {
           do {
-            ch = text2[++i];
+            ch = text3[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text2[start];
+          ch = text3[start];
         }
       }
       return end;
@@ -7366,12 +7366,72 @@ var import_fs = require("fs");
 var import_path2 = require("path");
 var import_yaml4 = __toESM(require_dist());
 
+// src/lib/grafanaAlerting/grafanaAlerting.ts
+var import_yaml = __toESM(require_dist());
+var ALERTING_DIR = "grafana/provisioning/alerting";
+var YAML_PATH_PATTERN = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+\.ya?ml$/;
+function isYamlPath(path) {
+  return YAML_PATH_PATTERN.test(path);
+}
+function isAlertingFile(path) {
+  return isYamlPath(path) && path.startsWith(`${ALERTING_DIR}/`) && !path.slice(ALERTING_DIR.length + 1).includes("/");
+}
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var text = (v) => typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : null;
+function stringMap(v) {
+  if (!isObject(v)) return {};
+  const out = {};
+  for (const [k, value] of Object.entries(v)) {
+    const s = text(value);
+    if (s !== null) out[k] = s;
+  }
+  return out;
+}
+function parseAlertRules(source) {
+  let doc;
+  try {
+    doc = (0, import_yaml.parse)(source);
+  } catch (e) {
+    return { rules: [], error: `not valid YAML: ${e.message}`, problems: [] };
+  }
+  if (doc === null || doc === void 0) return { rules: [], problems: [] };
+  if (!isObject(doc)) return { rules: [], error: "expected a mapping at the top level", problems: [] };
+  if (doc.groups === void 0) return { rules: [], problems: [] };
+  if (!Array.isArray(doc.groups)) return { rules: [], error: "`groups` is not a list", problems: [] };
+  const rules = [];
+  const problems = [];
+  doc.groups.forEach((g, gi) => {
+    if (!isObject(g) || !Array.isArray(g.rules)) {
+      problems.push(`groups[${gi}] has no rules list`);
+      return;
+    }
+    g.rules.forEach((r, ri) => {
+      const uid = isObject(r) ? text(r.uid) : null;
+      if (!isObject(r) || uid === null) {
+        problems.push(`groups[${gi}].rules[${ri}] has no uid`);
+        return;
+      }
+      rules.push({
+        uid,
+        title: text(r.title),
+        folder: text(g.folder),
+        group: text(g.name),
+        for: text(r.for),
+        condition: text(r.condition),
+        labels: stringMap(r.labels),
+        annotations: stringMap(r.annotations),
+        isPaused: r.isPaused === true
+      });
+    });
+  });
+  return { rules, problems };
+}
+
 // src/lib/runbookLint/runbookLint.ts
 var import_path = require("path");
-var import_yaml2 = __toESM(require_dist());
 
 // src/lib/runbookManifest/runbookManifest.ts
-var import_yaml = __toESM(require_dist());
+var import_yaml2 = __toESM(require_dist());
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -11614,8 +11674,8 @@ function validateRunbookManifest(value) {
   if (result.success) return { ok: true, manifest: result.data };
   return { ok: false, issues: result.error.issues.map((i) => ({ path: i.path, message: i.message })) };
 }
-function parseRunbookManifest(text2) {
-  const doc = (0, import_yaml.parseDocument)(text2, { prettyErrors: false });
+function parseRunbookManifest(text3) {
+  const doc = (0, import_yaml2.parseDocument)(text3, { prettyErrors: false });
   if (doc.errors.length > 0) {
     return { ok: false, issues: doc.errors.map((e) => ({ path: [], message: `YAML: ${e.message}` })) };
   }
@@ -11663,10 +11723,10 @@ function summarize(issues, manifest) {
   const errors = issues.filter((i) => i.severity === "error").length;
   return { ok: errors === 0, errors, warnings: issues.length - errors, issues, ...manifest ? { manifest } : {} };
 }
-function markdownLinks(text2) {
+function markdownLinks(text3) {
   const links = [];
   let fence = null;
-  text2.split(/\r?\n/).forEach((raw, i) => {
+  text3.split(/\r?\n/).forEach((raw, i) => {
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
     if (marker) {
       if (fence === null) fence = marker[0];
@@ -11703,17 +11763,13 @@ function lintAlerts(m, bundle, scope) {
   const rulesIn = (file) => {
     const cached = rulesByFile.get(file);
     if (cached !== void 0) return cached;
-    const text2 = bundle.read(file);
+    const text3 = bundle.read(file);
     let result;
-    if (text2 === void 0) {
+    if (text3 === void 0) {
       result = `alert file "${file}" is not in the run book`;
     } else {
-      try {
-        const doc = (0, import_yaml2.parse)(text2);
-        result = new Map((doc?.groups ?? []).flatMap((g) => (g.rules ?? []).map((r) => [String(r.uid), typeof r.title === "string" ? r.title : void 0])));
-      } catch (e) {
-        result = `alert file "${file}" is not valid YAML: ${e.message}`;
-      }
+      const parsed = parseAlertRules(text3);
+      result = parsed.error !== void 0 ? `alert file "${file}" is ${parsed.error.startsWith("not valid YAML") ? parsed.error : `not a Grafana alerting file: ${parsed.error}`}` : new Map(parsed.rules.map((r) => [r.uid, r.title]));
     }
     rulesByFile.set(file, result);
     return result;
@@ -11722,7 +11778,8 @@ function lintAlerts(m, bundle, scope) {
     if (!a.procedure) {
       issues.push(issue("alert-has-procedure", ["alerts", i, "procedure"], `alert "${a.name}" has no procedure`));
     }
-    if (a.source.type !== "grafana" || scope === "markdown") return;
+    if (a.source.type !== "grafana") return;
+    if (scope === "markdown" && !bundle.has(a.source.file)) return;
     const rules = rulesIn(a.source.file);
     if (typeof rules === "string") {
       issues.push(issue("alert-rule-exists", ["alerts", i, "source", "file"], rules));
@@ -11730,7 +11787,7 @@ function lintAlerts(m, bundle, scope) {
       issues.push(issue("alert-rule-exists", ["alerts", i, "source", "ruleUid"], `no rule with uid "${a.source.ruleUid}" in ${a.source.file}`));
     } else {
       const title = rules.get(a.source.ruleUid);
-      if (title !== void 0 && title !== a.name) {
+      if (title !== null && title !== a.name) {
         issues.push(issue("alert-title-matches", ["alerts", i, "name"], `alert "${a.name}" is titled "${title}" in ${a.source.file}`));
       }
     }
@@ -11747,12 +11804,12 @@ function lintProcedures(m, bundle, scope) {
   }
   m.procedures.forEach((p, i) => {
     if (!used.has(p.id)) issues.push(issue("procedure-unused", ["procedures", i, "id"], `procedure "${p.id}" is not used by any alert, dependency or workflow`));
-    const text2 = bundle.read(p.path);
-    if (text2 === void 0) {
+    const text3 = bundle.read(p.path);
+    if (text3 === void 0) {
       issues.push(issue("procedure-file-exists", ["procedures", i, "path"], `procedure file "${p.path}" is not in the run book`));
       return;
     }
-    for (const link of markdownLinks(text2)) {
+    for (const link of markdownLinks(text3)) {
       if (isExternal(link.target)) continue;
       const at = { file: p.path, line: link.line };
       const resolved = resolveLink(p.path, link.target);
@@ -11781,8 +11838,8 @@ function lintRunbook(m, bundle, options = {}) {
   issues.push(...lintProcedures(m, bundle, scope));
   return summarize(issues, m);
 }
-function lintRunbookSource(text2, bundle, options = {}) {
-  const parsed = parseRunbookManifest(text2);
+function lintRunbookSource(text3, bundle, options = {}) {
+  const parsed = parseRunbookManifest(text3);
   if (!parsed.ok) return summarize(parsed.issues.map((i) => issue("schema", i.path, i.message)));
   return lintRunbook(parsed.manifest, bundle, options);
 }
@@ -11814,49 +11871,49 @@ var INVENTORY_BROKER_KINDS = ["kafka", "rabbitmq", "other"];
 var LIBRARY_CATEGORIES = ["agrippa", "framework", "datastore-client", "broker-client", "auth", "other"];
 var MAX_LIBRARIES = 1e3;
 var MAX_INVENTORY_ENTRIES = 200;
-var text = (max) => external_exports.string().min(1).max(max);
+var text2 = (max) => external_exports.string().min(1).max(max);
 var sources = external_exports.array(external_exports.enum(TECH_SOURCES)).min(1).max(TECH_SOURCES.length);
 var inventoryClientSchema = external_exports.object({
-  name: text(214),
-  version: text(100).nullable()
+  name: text2(214),
+  version: text2(100).nullable()
 }).strict();
 var inventoryRuntimeSchema = external_exports.object({
-  name: text(100),
+  name: text2(100),
   /** The version to show: authored, else the runtime image's tag, else the `engines` range. */
-  version: text(100).nullable(),
+  version: text2(100).nullable(),
   /** `package.json` `engines.<runtime>` as written (`>=22.0.0`). */
-  declared: text(100).nullable(),
+  declared: text2(100).nullable(),
   /** The final Dockerfile stage's image (`node:24-alpine`). */
-  image: text(300).nullable(),
+  image: text2(300).nullable(),
   sources
 }).strict();
 var inventoryLibrarySchema = external_exports.object({
-  name: text(214),
+  name: text2(214),
   category: external_exports.enum(LIBRARY_CATEGORIES),
   /** The version to show: authored, else resolved, else declared. */
-  version: text(100).nullable(),
+  version: text2(100).nullable(),
   /** The range in `package.json` (`^1.4.0`). */
-  declared: text(100).nullable(),
+  declared: text2(100).nullable(),
   /** The version `package-lock.json` resolved it to (`1.4.2`). */
-  resolved: text(100).nullable(),
+  resolved: text2(100).nullable(),
   /** Only in `devDependencies`. */
   dev: external_exports.boolean(),
   sources
 }).strict();
 var inventoryDatastoreSchema = external_exports.object({
   /** The authored name (`runbooks`), else the technology (`postgres`). */
-  name: text(100),
+  name: text2(100),
   kind: external_exports.enum(INVENTORY_DATASTORE_KINDS),
   /** The server version: authored only (no file says it). */
-  version: text(60).nullable(),
+  version: text2(60).nullable(),
   client: inventoryClientSchema.nullable(),
   purpose: external_exports.string().max(500).nullable(),
   sources
 }).strict();
 var inventoryBrokerSchema = external_exports.object({
-  name: text(100),
+  name: text2(100),
   kind: external_exports.enum(INVENTORY_BROKER_KINDS),
-  version: text(60).nullable(),
+  version: text2(60).nullable(),
   client: inventoryClientSchema.nullable(),
   topics: external_exports.array(external_exports.string().max(249)).max(MAX_INVENTORY_ENTRIES),
   purpose: external_exports.string().max(500).nullable(),
@@ -11864,13 +11921,13 @@ var inventoryBrokerSchema = external_exports.object({
 }).strict();
 var inventoryImageSchema = external_exports.object({
   /** As written after `FROM` (`node:24-alpine`). */
-  ref: text(300),
+  ref: text2(300),
   /** Repository without the tag (`node`). */
-  name: text(300),
-  tag: text(128).nullable(),
-  digest: text(100).nullable(),
+  name: text2(300),
+  tag: text2(128).nullable(),
+  digest: text2(100).nullable(),
   /** Every `AS` stage built from it, in order. */
-  stages: external_exports.array(text(100)).max(MAX_INVENTORY_ENTRIES),
+  stages: external_exports.array(text2(100)).max(MAX_INVENTORY_ENTRIES),
   /** The image of the last stage: what runs. */
   final: external_exports.boolean(),
   sources
@@ -11922,44 +11979,44 @@ var DEPLOY_DATASTORES = {
   openfga: { datastore: "openfga" },
   kafka: { broker: "kafka" }
 };
-var stringMap = (value) => {
+var stringMap2 = (value) => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).filter((e) => typeof e[1] === "string"));
 };
-var isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function parsePackageJson(text2) {
-  const json = JSON.parse(text2);
-  if (!isObject(json)) throw new Error("expected a JSON object");
+var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function parsePackageJson(text3) {
+  const json = JSON.parse(text3);
+  if (!isObject2(json)) throw new Error("expected a JSON object");
   return {
-    engines: stringMap(json.engines),
-    dependencies: stringMap(json.dependencies),
-    devDependencies: stringMap(json.devDependencies)
+    engines: stringMap2(json.engines),
+    dependencies: stringMap2(json.dependencies),
+    devDependencies: stringMap2(json.devDependencies)
   };
 }
-function parseLockfile(text2, names) {
-  const json = JSON.parse(text2);
-  if (!isObject(json)) throw new Error("expected a JSON object");
-  const packages = isObject(json.packages) ? json.packages : {};
-  const legacy = isObject(json.dependencies) ? json.dependencies : {};
+function parseLockfile(text3, names) {
+  const json = JSON.parse(text3);
+  if (!isObject2(json)) throw new Error("expected a JSON object");
+  const packages = isObject2(json.packages) ? json.packages : {};
+  const legacy = isObject2(json.dependencies) ? json.dependencies : {};
   const resolved = /* @__PURE__ */ new Map();
   for (const name2 of names) {
     const entry = packages[`node_modules/${name2}`] ?? legacy[name2];
-    if (isObject(entry) && typeof entry.version === "string") resolved.set(name2, entry.version);
+    if (isObject2(entry) && typeof entry.version === "string") resolved.set(name2, entry.version);
   }
   return resolved;
 }
-function parseDeployYaml(text2) {
-  const doc = (0, import_yaml3.parse)(text2);
-  if (!isObject(doc)) throw new Error("expected a YAML mapping");
-  const deps = isObject(doc.dependencies) ? doc.dependencies : {};
+function parseDeployYaml(text3) {
+  const doc = (0, import_yaml3.parse)(text3);
+  if (!isObject2(doc)) throw new Error("expected a YAML mapping");
+  const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
   const datastores = Array.isArray(deps.datastores) ? deps.datastores.filter((d) => typeof d === "string") : [];
   return { datastores };
 }
-function parseDockerfile(text2) {
+function parseDockerfile(text3) {
   const stages = [];
   const names = /* @__PURE__ */ new Set();
   let finalImage = null;
-  for (const raw of text2.split(/\r?\n/)) {
+  for (const raw of text3.split(/\r?\n/)) {
     const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(raw);
     if (!match) continue;
     const image = match[1];
@@ -12101,10 +12158,12 @@ lint     Lints a run book: runbook.yaml against its schema, then every alert
          rules exist.
 payload  Prints { manifest, bundle, inventory } as JSON for
          PUT /sources/:key/versions/:version: runbook.yaml as JSON, every
-         procedures[].path with its markdown, and the technology inventory
-         derived from package.json, package-lock.json, deploy.yaml and the
-         Dockerfile next to runbook.yaml (missing files leave their part empty;
-         unreadable ones are warned about on stderr).
+         procedures[].path with its markdown, the Grafana alert rule files
+         (every grafana/provisioning/alerting/*.yaml plus each file an alert's
+         source names), and the technology inventory derived from
+         package.json, package-lock.json, deploy.yaml and the Dockerfile next
+         to runbook.yaml (missing files leave their part empty; unreadable ones
+         are warned about on stderr).
 
   dir            directory holding runbook.yaml, or the manifest file itself (default: .)
   --format       lint only: text (default) or json
@@ -12174,6 +12233,11 @@ ${USAGE}`);
   io.stdout(parsed.format === "json" ? formatLintJson(result) : formatLintText(result, (0, import_path2.basename)(manifestPath)));
   return result.ok ? 0 : 1;
 }
+function alertingFiles(root, alertFiles) {
+  const dir = (0, import_path2.join)(root, ...ALERTING_DIR.split("/"));
+  const listed = (0, import_fs.existsSync)(dir) && (0, import_fs.statSync)(dir).isDirectory() ? (0, import_fs.readdirSync)(dir).map((name2) => `${ALERTING_DIR}/${name2}`).filter(isAlertingFile) : [];
+  return [.../* @__PURE__ */ new Set([...listed, ...alertFiles.filter(isYamlPath)])].sort();
+}
 function payload(args, io) {
   const unknown = args.find((a) => a.startsWith("-"));
   const extra = args.filter((a) => !a.startsWith("-"));
@@ -12186,8 +12250,8 @@ ${USAGE}`);
   }
   const manifestPath = findManifest("payload", extra[0] ?? ".", io);
   if (manifestPath === null) return 2;
-  const text2 = (0, import_fs.readFileSync)(manifestPath, "utf8");
-  const parsed = parseRunbookManifest(text2);
+  const text3 = (0, import_fs.readFileSync)(manifestPath, "utf8");
+  const parsed = parseRunbookManifest(text3);
   if (!parsed.ok) {
     io.stderr(parsed.issues.map((i) => `agrippa-runbook payload: ${(0, import_path2.basename)(manifestPath)} ${formatPath(i.path)}: ${i.message}
 `).join(""));
@@ -12206,10 +12270,15 @@ ${USAGE}`);
 `).join(""));
     return 1;
   }
+  const named = parsed.manifest.alerts.flatMap((a) => a.source.type === "grafana" ? [a.source.file] : []);
+  for (const path of alertingFiles((0, import_path2.dirname)(manifestPath), named)) {
+    const yaml = files.read(path);
+    if (yaml !== void 0) bundle[path] = yaml;
+  }
   const derived = deriveTechnologyInventory(files.read);
   io.stderr(derived.warnings.map((w) => `agrippa-runbook payload: warning: ${w}
 `).join(""));
-  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml4.parse)(text2), bundle, inventory: derived.inventory })}
+  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml4.parse)(text3), bundle, inventory: derived.inventory })}
 `);
   return 0;
 }
@@ -12234,7 +12303,7 @@ ${USAGE}`);
 
 // src/cli/agrippaRunbook/bin.ts
 process.exitCode = runCli(process.argv.slice(2), {
-  stdout: (text2) => process.stdout.write(text2),
-  stderr: (text2) => process.stderr.write(text2),
+  stdout: (text3) => process.stdout.write(text3),
+  stderr: (text3) => process.stderr.write(text3),
   cwd: process.cwd()
 });

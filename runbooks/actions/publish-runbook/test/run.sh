@@ -66,8 +66,8 @@ run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token \
   && [ "$(last '.body.inventory | [.runtime.version, (.datastores | map(.kind + ":" + .client.name) | join(" "))] | join(",")')" = ">=22,postgres:pg" ] \
   && [ "$(last '.body | [.runbookSpaceKey, .gitSha] | join(",")')" = "platform,abcdef0123456789" ] \
   && [ "$(last .manifestKey)" = node-demo ] \
-  && [ "$(last '.bundle | join(",")')" = "docs/runbooks/down.md,docs/runbooks/spare.md" ] \
-  && grep -q "published node-demo@1.2.3+abcdef0 (2 procedure file(s))" "$WORK/stdout" \
+  && [ "$(last '.bundle | join(",")')" = "docs/runbooks/down.md,docs/runbooks/spare.md,grafana/provisioning/alerting/alerts.yaml" ] \
+  && grep -qF "published node-demo@1.2.3+abcdef0 (2 procedure file(s), 1 alert rule file(s))" "$WORK/stdout" \
   && pass "push to develop (auto): lint, then PUT <version>+<sha>, manifest + every procedure" || fail "develop publish"
 
 run "${PUSH[@]}" RUNBOOK_REF_NAME=main RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token && [ "$(output outcome)" = unchanged ] && [ "$(output status)" = 200 ] \
@@ -139,7 +139,7 @@ if run RUNBOOK_MODE=sometimes; then fail "bad mode should fail"; else grep -q "m
 if run RUNBOOK_PATH=nowhere; then fail "missing manifest should fail"; else grep -q "manifest not found: nowhere$" "$WORK/stderr" && pass "missing manifest" || fail "missing manifest message"; fi
 if run RUNBOOK_CLI=/nope/cli.cjs; then fail "missing CLI should fail"; else grep -q "CLI not found" "$WORK/stderr" && pass "missing CLI" || fail "missing CLI message"; fi
 if run "${PUSH[@]}" RUNBOOK_VERSION='bad version' RUNBOOKS_TOKEN=good-token; then fail "bad version should fail"; else grep -q "version label is not valid" "$WORK/stderr" && pass "invalid version label" || fail "bad version message"; fi
-mkdir -p "$WORK/nopkg" && cp -R "$WORK/repo/runbook.yaml" "$WORK/repo/docs" "$WORK/nopkg/"
+mkdir -p "$WORK/nopkg" && cp -R "$WORK/repo/runbook.yaml" "$WORK/repo/docs" "$WORK/repo/grafana" "$WORK/nopkg/"
 if (cd "$WORK/nopkg" && run "${PUSH[@]}" RUNBOOKS_TOKEN=good-token); then fail "no version should fail"; else grep -q "version is required" "$WORK/stderr" && pass "no package.json and no version" || fail "no version message"; fi
 (cd "$WORK/nopkg" && run "${PUSH[@]}" RUNBOOK_GIT_SHA='' RUNBOOK_VERSION=9.9.9 RUNBOOK_DRY_RUN=true) && [ "$(output version)" = 9.9.9 ] \
   && pass "explicit version without a sha" || fail "explicit version"

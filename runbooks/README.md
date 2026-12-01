@@ -15,7 +15,11 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
 2. **Publishes** on a push to `develop` or `main` (`mode: auto`) with
    `PUT {api-url}/sources/{key}/versions/{version}`. The body is
    `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle, inventory }`, where
-   `bundle` holds every `procedures[].path` with its markdown and `inventory`
+   `bundle` holds every `procedures[].path` with its markdown plus (since
+   v1.16.0, runbooks-0 4.1) the Grafana alerting YAML: every
+   `grafana/provisioning/alerting/*.yaml` and each file an alert's `source.file`
+   names, which the service parses into its alert-rule inventory and binds to
+   procedures by rule uid. `inventory`
    (since v1.16.0, runbooks-0 5.1) is the technology inventory the CLI derives
    from `package.json`, `package-lock.json`, `deploy.yaml` and the `Dockerfile`
    next to `runbook.yaml`. An inventory file that does not parse becomes a
