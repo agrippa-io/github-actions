@@ -107,6 +107,6 @@ jobs:
           [ "$SKIP" = skipped ] || { echo "skip: $SKIP"; exit 1; }
           [ "$DRY" = dry-run ] || { echo "dry: $DRY"; exit 1; }
           case "$DRY_VERSION" in "1.2.3+${GITHUB_SHA:0:7}") ;; *) echo "version=$DRY_VERSION"; exit 1 ;; esac
-          [ "$BROKEN" = failure ] && [ "$BROKEN_ERRORS" = 2 ] || { echo "broken: $BROKEN / $BROKEN_ERRORS"; exit 1; }
+          [ "$BROKEN" = failure ] && [ "$BROKEN_ERRORS" = 3 ] || { echo "broken: $BROKEN / $BROKEN_ERRORS"; exit 1; }
           [ "$URLS" = 0 ] || { echo "urls: $URLS"; exit 1; }
           [ "$STALE" = failure ] && [ "$STALE_PROBLEMS" = 3 ] || { echo "stale: $STALE / $STALE_PROBLEMS"; exit 1; }
