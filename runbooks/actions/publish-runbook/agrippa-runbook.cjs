@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@0d73e165e180371423602246a6bb193d6d51a34b by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@78e352d64c3c0ccb949d4c265484b99fdf20db67 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -7242,7 +7242,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument3(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7268,7 +7268,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument3(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7304,7 +7304,7 @@ var require_public_api = __commonJS({
     }
     exports2.parse = parse2;
     exports2.parseAllDocuments = parseAllDocuments;
-    exports2.parseDocument = parseDocument2;
+    exports2.parseDocument = parseDocument3;
     exports2.stringify = stringify;
   }
 });
@@ -7364,7 +7364,7 @@ var require_dist = __commonJS({
 // src/cli/agrippaRunbook/agrippaRunbook.ts
 var import_fs = require("fs");
 var import_path2 = require("path");
-var import_yaml4 = __toESM(require_dist());
+var import_yaml5 = __toESM(require_dist());
 
 // src/lib/grafanaAlerting/grafanaAlerting.ts
 var import_yaml = __toESM(require_dist());
@@ -7430,8 +7430,8 @@ function parseAlertRules(source) {
 // src/lib/runbookLint/runbookLint.ts
 var import_path = require("path");
 
-// src/lib/runbookManifest/runbookManifest.ts
-var import_yaml2 = __toESM(require_dist());
+// src/lib/procedureStructure/procedureStructure.ts
+var import_yaml3 = __toESM(require_dist());
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -11474,6 +11474,9 @@ var coerce = {
 };
 var NEVER = INVALID;
 
+// src/lib/runbookManifest/runbookManifest.ts
+var import_yaml2 = __toESM(require_dist());
+
 // node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
 
@@ -11693,6 +11696,182 @@ function procedureRefs(m) {
   return refs;
 }
 
+// src/lib/procedureStructure/procedureStructure.ts
+var STRUCTURE_SECTIONS = ["symptoms", "causes", "diagnosis", "mitigation", "escalation"];
+var SECTION_HEADINGS = {
+  "symptoms": "symptoms",
+  "symptom": "symptoms",
+  "likely causes": "causes",
+  "possible causes": "causes",
+  "causes": "causes",
+  "diagnosis": "diagnosis",
+  "diagnose": "diagnosis",
+  "triage": "diagnosis",
+  "mitigation": "mitigation",
+  "mitigate": "mitigation",
+  "remediation": "mitigation",
+  "escalation": "escalation",
+  "escalate": "escalation"
+};
+var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+var DURATION_PATTERN = /^\d+(s|m|h|d)$/;
+var isoDate = external_exports.string().regex(DATE_PATTERN, "expected a YYYY-MM-DD date").refine((s) => {
+  if (!DATE_PATTERN.test(s)) return true;
+  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}, "expected a real calendar date");
+var frontMatterSchema = external_exports.object({
+  severity: external_exports.enum(ALERT_SEVERITIES).optional(),
+  lastReviewed: isoDate.optional(),
+  escalation: external_exports.object({
+    team: external_exports.string().min(1).optional(),
+    contact: external_exports.string().min(1).optional(),
+    after: external_exports.string().regex(DURATION_PATTERN, "expected a duration such as 15m or 1h").optional()
+  }).strict().optional()
+});
+var FENCE = /^(\s*)(`{3,}|~{3,})\s*([^`\s]*)/;
+var LIST_ITEM = /^( ?)(?:[-*+]|\d{1,9}[.)])\s+(.*)$/;
+var STEP_ID = /\s*\{#([^}\s]*)\}\s*$/;
+function splitFrontMatter(lines) {
+  if (lines[0]?.trim() !== "---") return { yaml: null, start: 0 };
+  const end = lines.findIndex((l, i) => i > 0 && (l.trim() === "---" || l.trim() === "..."));
+  if (end === -1) return { yaml: null, start: 0 };
+  return { yaml: lines.slice(1, end).join("\n"), start: end + 1 };
+}
+function readFrontMatter(yaml, issues) {
+  const doc = (0, import_yaml3.parseDocument)(yaml);
+  if (doc.errors.length > 0) {
+    issues.push({ message: `front matter is not valid YAML: ${doc.errors[0].message.split("\n")[0]}`, line: 1 });
+    return {};
+  }
+  const value = doc.toJS() ?? {};
+  if (typeof value !== "object" || Array.isArray(value)) {
+    issues.push({ message: "front matter must be a mapping", line: 1 });
+    return {};
+  }
+  const parsed = frontMatterSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  for (const i of parsed.error.issues) issues.push({ message: `front matter ${i.path.join(".")}: ${i.message}`, line: 1 });
+  return {};
+}
+function sectionBlocks(lines, start) {
+  const blocks = [];
+  let current = null;
+  let fence = null;
+  for (let i = start; i < lines.length; i++) {
+    const text3 = lines[i];
+    const marker = FENCE.exec(text3)?.[2];
+    if (marker) {
+      if (fence === null) fence = marker[0];
+      else if (marker[0] === fence) fence = null;
+    } else if (fence === null && /^#{1,2}\s/.test(text3)) {
+      const heading = /^##\s+(.+?)\s*#*\s*$/.exec(text3)?.[1]?.toLowerCase().replace(/:$/, "");
+      const section = heading === void 0 ? void 0 : SECTION_HEADINGS[heading];
+      current = section ? { section, line: i + 1, lines: [] } : null;
+      if (current) blocks.push(current);
+      continue;
+    }
+    current?.lines.push({ text: text3, line: i + 1 });
+  }
+  return blocks;
+}
+function dedent(lines) {
+  const indents = lines.filter((l) => l.trim() !== "").map((l) => /^\s*/.exec(l)[0].length);
+  const cut = Math.min(...indents);
+  return lines.map((l) => l.slice(cut));
+}
+function listItems(block) {
+  const items = [];
+  let fence = null;
+  for (const { text: text3, line } of block.lines) {
+    const marker = FENCE.exec(text3)?.[2];
+    const item = fence === null && !marker ? LIST_ITEM.exec(text3) : null;
+    if (item) {
+      items.push({ first: item[2], rest: [], line });
+      continue;
+    }
+    if (marker) {
+      if (fence === null) fence = marker[0];
+      else if (marker[0] === fence) fence = null;
+    }
+    items.at(-1)?.rest.push(text3);
+  }
+  return items.length > 0 ? items : null;
+}
+var trimLines = (lines) => lines.join("\n").replace(/^\s*\n|\s+$/g, "");
+function entries(block) {
+  const items = listItems(block);
+  if (items) return items.map((i) => trimLines([i.first, ...dedent(i.rest)]).replace(/\n\s*/g, " "));
+  return trimLines(block.lines.map((l) => l.text)).split(/\n\s*\n/).map((p) => p.replace(/\n\s*/g, " ").trim()).filter((p) => p !== "");
+}
+function splitCommands(lines) {
+  const text3 = [];
+  const commands = [];
+  let open = null;
+  for (const l of lines) {
+    const m = FENCE.exec(l);
+    if (open) {
+      if (m && m[2][0] === open.fence[0] && m[2].length >= open.fence.length && l.trim() === m[2]) {
+        commands.push({ language: open.language, code: dedent(open.code).join("\n").replace(/\s+$/, "") });
+        open = null;
+      } else {
+        open.code.push(l);
+      }
+    } else if (m) {
+      open = { fence: m[2], language: m[3] || null, code: [] };
+    } else {
+      text3.push(l);
+    }
+  }
+  if (open) commands.push({ language: open.language, code: dedent(open.code).join("\n").replace(/\s+$/, "") });
+  return { text: trimLines(text3), commands };
+}
+function steps(block, issues) {
+  const items = listItems(block) ?? [];
+  const seen = /* @__PURE__ */ new Set();
+  return items.map((item, n) => {
+    const explicit = STEP_ID.exec(item.first);
+    let id = `${block.section}-${n + 1}`;
+    if (explicit) {
+      const wanted = explicit[1];
+      if (!SLUG_PATTERN.test(wanted)) issues.push({ message: `step id "${wanted}" is not a lowercase slug`, line: item.line });
+      else if (seen.has(wanted)) issues.push({ message: `step id "${wanted}" is used twice in ${block.section}`, line: item.line });
+      else id = wanted;
+    }
+    seen.add(id);
+    const first = explicit ? item.first.slice(0, explicit.index) : item.first;
+    const { text: text3, commands } = splitCommands([first, ...dedent(item.rest)]);
+    return { id, text: text3, commands };
+  });
+}
+function escalationOf(front, notes) {
+  const e = front.escalation;
+  if (!e && notes === null) return null;
+  return { team: e?.team ?? null, contact: e?.contact ?? null, after: e?.after ?? null, notes };
+}
+function parseProcedure(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  const issues = [];
+  const { yaml, start } = splitFrontMatter(lines);
+  const front = yaml === null ? {} : readFrontMatter(yaml, issues);
+  const structure = { symptoms: [], causes: [], diagnosis: [], mitigation: [], escalation: null };
+  let notes = null;
+  const seen = /* @__PURE__ */ new Set();
+  for (const block of sectionBlocks(lines, start)) {
+    if (seen.has(block.section)) {
+      issues.push({ message: `section "${block.section}" appears twice`, line: block.line });
+      continue;
+    }
+    seen.add(block.section);
+    if (block.section === "symptoms" || block.section === "causes") structure[block.section] = entries(block);
+    else if (block.section === "escalation") notes = trimLines(block.lines.map((l) => l.text)) || null;
+    else structure[block.section] = steps(block, issues);
+  }
+  structure.escalation = escalationOf(front, notes);
+  const missing = STRUCTURE_SECTIONS.filter((s) => s === "escalation" ? structure.escalation === null : structure[s].length === 0);
+  return { severity: front.severity ?? null, lastReviewed: front.lastReviewed ?? null, structure, missing, issues };
+}
+
 // src/lib/runbookLint/runbookLint.ts
 var LINT_RULES = {
   /** `runbook.yaml` is not valid YAML or does not match the schema. */
@@ -11714,7 +11893,13 @@ var LINT_RULES = {
   /** A Grafana alert's `name` differs from the provisioned rule's title. */
   "alert-title-matches": "warning",
   /** A declared procedure that nothing refers to. */
-  "procedure-unused": "warning"
+  "procedure-unused": "warning",
+  /** A procedure's front matter or step ids are malformed, or a section appears twice (4.2). */
+  "procedure-format": "error",
+  /** A procedure an alert opens lacks symptoms, causes, diagnosis, mitigation or escalation (4.2). */
+  "procedure-has-sections": "warning",
+  /** A procedure an alert opens has no `lastReviewed` date (4.2). */
+  "procedure-reviewed": "warning"
 };
 function issue(rule, path, message, at) {
   return { rule, severity: LINT_RULES[rule], path, message, ...at };
@@ -11798,6 +11983,7 @@ function lintProcedures(m, bundle, scope) {
   const issues = [];
   const ids = new Set(m.procedures.map((p) => p.id));
   const used = /* @__PURE__ */ new Set();
+  const alerted = new Set(m.alerts.flatMap((a) => a.procedure ? [a.procedure] : []));
   for (const r of procedureRefs(m)) {
     used.add(r.ref);
     if (!ids.has(r.ref)) issues.push(issue("procedure-ref-resolves", r.path, `procedure "${r.ref}" is not declared in procedures`));
@@ -11808,6 +11994,18 @@ function lintProcedures(m, bundle, scope) {
     if (text3 === void 0) {
       issues.push(issue("procedure-file-exists", ["procedures", i, "path"], `procedure file "${p.path}" is not in the run book`));
       return;
+    }
+    const parsed = parseProcedure(text3);
+    for (const f of parsed.issues) {
+      issues.push(issue("procedure-format", ["procedures", i, "path"], f.message, { file: p.path, line: f.line }));
+    }
+    if (alerted.has(p.id)) {
+      if (parsed.missing.length > 0) {
+        issues.push(issue("procedure-has-sections", ["procedures", i, "path"], `procedure "${p.id}" is opened by an alert but has no ${parsed.missing.join(", ")}`));
+      }
+      if (parsed.lastReviewed === null) {
+        issues.push(issue("procedure-reviewed", ["procedures", i, "path"], `procedure "${p.id}" is opened by an alert but has no lastReviewed date`));
+      }
     }
     for (const link of markdownLinks(text3)) {
       if (isExternal(link.target)) continue;
@@ -11863,7 +12061,7 @@ function formatLintJson(result) {
 }
 
 // src/lib/techInventory/techInventory.ts
-var import_yaml3 = __toESM(require_dist());
+var import_yaml4 = __toESM(require_dist());
 var TECH_INVENTORY_VERSION = 1;
 var TECH_SOURCES = ["runbook.yaml", "package.json", "package-lock.json", "deploy.yaml", "Dockerfile"];
 var INVENTORY_DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
@@ -12006,7 +12204,7 @@ function parseLockfile(text3, names) {
   return resolved;
 }
 function parseDeployYaml(text3) {
-  const doc = (0, import_yaml3.parse)(text3);
+  const doc = (0, import_yaml4.parse)(text3);
   if (!isObject2(doc)) throw new Error("expected a YAML mapping");
   const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
   const datastores = Array.isArray(deps.datastores) ? deps.datastores.filter((d) => typeof d === "string") : [];
@@ -12278,7 +12476,7 @@ ${USAGE}`);
   const derived = deriveTechnologyInventory(files.read);
   io.stderr(derived.warnings.map((w) => `agrippa-runbook payload: warning: ${w}
 `).join(""));
-  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml4.parse)(text3), bundle, inventory: derived.inventory })}
+  io.stdout(`${JSON.stringify({ manifest: (0, import_yaml5.parse)(text3), bundle, inventory: derived.inventory })}
 `);
   return 0;
 }

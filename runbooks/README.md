@@ -11,7 +11,14 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    service applies on publish, run in `repo` scope, so Grafana alert files and
    dashboards are checked too. Every issue becomes an annotation on the
    procedure file and line, or on `runbook.yaml` with the path into the
-   manifest. Any error fails the step. Warnings do not.
+   manifest. Any error fails the step. Warnings do not. Since v1.18.0
+   (runbooks-0 4.2) lint also reads each procedure's structured format (front
+   matter `severity` / `lastReviewed` / `escalation`, and the Symptoms /
+   Likely causes / Diagnosis / Mitigation / Escalation sections): malformed
+   front matter or step ids are a `procedure-format` error, and a procedure an
+   alert opens that lacks a section or a `lastReviewed` date gets a
+   `procedure-has-sections` / `procedure-reviewed` warning. The format is
+   described in node-service-runbooks `src/lib/procedureStructure/README.md`.
 2. **Publishes** on a push to `develop` or `main` (`mode: auto`) with
    `PUT {api-url}/sources/{key}/versions/{version}`. The body is
    `{ runbookSpaceKey | runbookSpaceId, gitSha, manifest, bundle, inventory }`, where
