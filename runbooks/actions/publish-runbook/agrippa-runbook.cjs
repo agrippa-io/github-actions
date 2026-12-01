@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@5e6772e87aff4ea7ba3d6525eb37e05ac36dcbb5 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@b8243aa3fc3c14d5f52155ffcb4af55a24431151 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11726,6 +11726,9 @@ var procedureDocsSchema = external_exports.object({
   operations: external_exports.array(external_exports.string().regex(DOCS_OPERATION_ID_PATTERN, "expected a docs operation id")).max(MAX_DOCS_LINKS).default([]),
   errorCodes: external_exports.array(external_exports.string().regex(ERROR_CODE_PATTERN, "expected an error code")).max(MAX_DOCS_LINKS).default([])
 }).strict();
+var TECHNOLOGY_KEY_PATTERN = /^(runtime|datastore|broker|library):[a-z0-9@][a-z0-9@/._-]{0,213}$/;
+var MAX_PROCEDURE_TECHNOLOGIES = 20;
+var PLATFORM_TECHNOLOGY_SOURCE_KEY = "platform-technology";
 var procedureSchema = external_exports.object({
   id: slug,
   title: name,
@@ -11734,8 +11737,22 @@ var procedureSchema = external_exports.object({
   kind: external_exports.enum(PROCEDURE_KINDS).optional(),
   tags: external_exports.array(slug).max(20).default([]),
   /** Optional links to the API reference (13.4). */
-  docs: procedureDocsSchema.optional()
-}).strict();
+  docs: procedureDocsSchema.optional(),
+  /**
+   * The technology catalog keys this procedure is for (5.3). In the platform
+   * technology source, a run book using one of them inherits the procedure;
+   * in any other source, declaring a key overrides the platform's procedures
+   * for it. Optional (not defaulted) so the content hash of existing
+   * manifests does not change.
+   */
+  technologies: external_exports.array(external_exports.string().regex(TECHNOLOGY_KEY_PATTERN, "expected a technology key: <runtime|datastore|broker|library>:<id>")).max(MAX_PROCEDURE_TECHNOLOGIES).optional()
+}).strict().superRefine((p, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  p.technologies?.forEach((key, i) => {
+    if (seen.has(key)) ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: ["technologies", i], message: `technology "${key}" is listed twice` });
+    seen.add(key);
+  });
+});
 function uniqueBy(ctx, path, items, field) {
   const seen = /* @__PURE__ */ new Set();
   items.forEach((item, i) => {
@@ -11993,8 +12010,10 @@ var LINT_RULES = {
   "dashboard-file-exists": "error",
   /** A Grafana alert's `name` differs from the provisioned rule's title. */
   "alert-title-matches": "warning",
-  /** A declared procedure that nothing refers to. */
+  /** A declared procedure that nothing refers to (a procedure with `technologies` is reached through them). */
   "procedure-unused": "warning",
+  /** A procedure of the platform technology source with no `technologies`: no run book inherits it (5.3). */
+  "procedure-has-technology": "warning",
   /** A procedure's front matter or step ids are malformed, or a section appears twice (4.2). */
   "procedure-format": "error",
   /** A procedure an alert opens lacks symptoms, causes, diagnosis, mitigation or escalation (4.2). */
@@ -12101,8 +12120,14 @@ function lintProcedures(m, bundle, scope) {
     used.add(r.ref);
     if (!ids.has(r.ref)) issues.push(issue("procedure-ref-resolves", r.path, `procedure "${r.ref}" is not declared in procedures`));
   }
+  const platform = m.key === PLATFORM_TECHNOLOGY_SOURCE_KEY;
   m.procedures.forEach((p, i) => {
-    if (!used.has(p.id)) issues.push(issue("procedure-unused", ["procedures", i, "id"], `procedure "${p.id}" is not used by any alert, dependency or workflow`));
+    const technologies = p.technologies ?? [];
+    if (platform && technologies.length === 0) {
+      issues.push(issue("procedure-has-technology", ["procedures", i, "technologies"], `procedure "${p.id}" names no technologies, so no run book inherits it`));
+    } else if (!used.has(p.id) && technologies.length === 0) {
+      issues.push(issue("procedure-unused", ["procedures", i, "id"], `procedure "${p.id}" is not used by any alert, dependency or workflow`));
+    }
     const text3 = bundle.read(p.path);
     if (text3 === void 0) {
       issues.push(issue("procedure-file-exists", ["procedures", i, "path"], `procedure file "${p.path}" is not in the run book`));

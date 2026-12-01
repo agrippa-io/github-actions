@@ -52,6 +52,14 @@ rule in `grafana/provisioning/alerting/*.yaml` must carry the generated
 [`check-runbook-urls`](#check-runbook-urls-every-alert-rule-has-its-runbook_url)).
 Run `agrippa-runbook annotate` before bumping to v1.19.0.
 
+Since v1.20.0 (runbooks-0 5.3) `runbook.yaml` procedures may name the
+technology catalog keys they apply to (`technologies: [datastore:postgres]`).
+The `platform-technology` source uses them to share procedures that every run
+book inherits per technology. A procedure with `technologies` is never
+`procedure-unused`. In the `platform-technology` source, a procedure without
+them is a `procedure-has-technology` warning. Older tags reject the field as a
+schema error.
+
 ### Wire a repo
 
 ```yaml
