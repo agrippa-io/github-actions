@@ -39,8 +39,9 @@ run RUNBOOK_EVENT=pull_request RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token
 if run RUNBOOK_PATH="$WORK/broken" "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token; then fail "lint errors should fail"; else
   grep -qF "::error file=$WORK/broken/docs/triage.md,line=3,title=link-resolves::link \"missing.md\" does not resolve" "$WORK/stdout" \
     && grep -qF "::error file=$WORK/broken/runbook.yaml,title=procedure-file-exists::procedures.1.path: procedure file" "$WORK/stdout" \
+    && grep -qF "::error file=$WORK/broken/docs/triage.md,line=9,title=procedure-format::check step: Unrecognized key(s) in object: 'post'" "$WORK/stdout" \
     && grep -qF "::warning file=$WORK/broken/runbook.yaml,title=procedure-reviewed::procedures.0.path: procedure \"triage\" is opened by an alert but has no lastReviewed date" "$WORK/stdout" \
-    && grep -q "2 lint error(s), 3 warning(s)" "$WORK/stderr" && [ "$(output errors)" = 2 ] && [ "$(output outcome)" = "" ] \
+    && grep -q "3 lint error(s), 3 warning(s)" "$WORK/stderr" && [ "$(output errors)" = 3 ] && [ "$(output outcome)" = "" ] \
     && [ "$(requests)" = "$n" ] \
     && pass "lint errors: file/line annotations, step fails, nothing published" || fail "lint error annotations"
 fi

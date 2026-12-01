@@ -60,6 +60,15 @@ book inherits per technology. A procedure with `technologies` is never
 them is a `procedure-has-technology` warning. Older tags reject the field as a
 schema error.
 
+Since v1.21.0 (runbooks-0 8.1) procedure steps may name a type in their
+attribute block, `{#id .type}`: `link`, `explore` (a ```` ```promql ```` /
+```` ```logql ```` block), `command`, `check` (a ```` ```check ```` YAML block
+naming an allow-listed read-only query and a pass condition) or `decision`
+(nested items linking to `#step-id`). `procedure-format` reports a bad type,
+payload or decision goto with file and line. Older tags read `{#id .type}` as
+plain text: the file still lints, but its steps are not typed and keep the
+`<section>-<n>` id.
+
 ### Wire a repo
 
 ```yaml
