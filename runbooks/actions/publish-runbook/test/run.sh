@@ -157,6 +157,14 @@ workflows:
   - id: sign-up
     name: Sign up
     steps:
+      - id: request
+        name: Request the email
+        type: produce
+        service: auth
+        topic: email.send-requested
+        success: { signal: On the topic. }
+        failurePolicy: { behaviour: queue-and-retry, userImpact: Late. }
+        recovery: { procedure: outbox-relay-backlog, source: platform-technology }
       - id: send
         name: Send the email
         type: consume
@@ -167,12 +175,19 @@ workflows:
         recovery: { procedure: kafka-consumer-lag, source: platform-technology }
 YAML
 (cd "$WORK/flow" && run "${PUSH[@]}" RUNBOOK_VERSION=7.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
-  && [ "$(last '.workflows[0].steps[0] | [.type, .topic, .recovery.source] | join(",")')" = "consume,email.send-requested,platform-technology" ] \
+  && [ "$(last '.workflows[0].steps[1] | [.type, .topic, .recovery.source] | join(",")')" = "consume,email.send-requested,platform-technology" ] \
   && pass "workflow: flow steps sent with the manifest" || fail "workflow flow steps"
 sed -i.bak 's/, retry: { attempts: 5 }//' "$WORK/flow/runbook.yaml"
 if (cd "$WORK/flow" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "incomplete flow step should fail"; else
-  grep -qF 'title=failure-policy-complete::workflows.0.steps.0.failurePolicy.retry: step "send" of workflow "sign-up" has behaviour "retry" but no retry' "$WORK/stdout" \
+  grep -qF 'title=failure-policy-complete::workflows.0.steps.1.failurePolicy.retry: step "send" of workflow "sign-up" has behaviour "retry" but no retry' "$WORK/stdout" \
     && pass "workflow: a step's retry policy without retry settings fails" || fail "incomplete flow step"
+fi
+
+# --- a workflow's topics (runbooks-0 7.2) ---------------------------------
+sed -i.bak 's/behaviour: retry/behaviour: queue-and-retry/; s/type: produce/type: consume/' "$WORK/flow/runbook.yaml"
+if (cd "$WORK/flow" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "a topic nobody produces should fail"; else
+  grep -qF 'title=workflow-topic-produced::workflows.0.steps.1.topic: step "send" of workflow "sign-up" consumes "email.send-requested", which nobody produces' "$WORK/stdout" \
+    && pass "workflow: a topic nobody produces fails" || fail "workflow topic without a producer"
 fi
 
 # --- server answers -------------------------------------------------------
