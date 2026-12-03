@@ -164,9 +164,19 @@ STATUS="$(curl -sS -o "$RESP" -w '%{http_code}' -X PUT "$URL" \
   --data-binary "@$BODY")" || die "request to $URL failed"
 out status "$STATUS"
 
+# Warnings only the service can raise (runbooks-0 6.3: dependency drift against
+# live traces); the ones this run's own lint already annotated are left out.
+server_warnings() {
+  jq --slurpfile linted "$TMP/issues.json" '
+    def id: [.rule, .path, .message, .file];
+    ($linted[0] | map(id)) as $seen | [.warnings // [] | .[] | select(id as $i | $seen | index([$i]) | not)]' "$RESP" > "$TMP/server-warnings.json" 2> /dev/null || return 0
+  annotate "$TMP/server-warnings.json"
+  out warnings "$((WARNINGS + $(jq length "$TMP/server-warnings.json")))"
+}
+
 case "$STATUS" in
-  201) echo "publish-runbook: published $KEY@$VERSION ($FILES)"; out outcome created ;;
-  200) echo "publish-runbook: $KEY@$VERSION already published with the same content (no-op)"; out outcome unchanged ;;
+  201) echo "publish-runbook: published $KEY@$VERSION ($FILES)"; out outcome created; server_warnings ;;
+  200) echo "publish-runbook: $KEY@$VERSION already published with the same content (no-op)"; out outcome unchanged; server_warnings ;;
   409) cat "$RESP" >&2; echo >&2; die "$KEY@$VERSION was refused (409): the version is already published with different content, or the source belongs to another space or kind; bump the version" ;;
   422)
     if jq -e '.details.issues | type == "array"' "$RESP" > /dev/null 2>&1; then

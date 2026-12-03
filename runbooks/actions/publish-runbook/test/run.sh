@@ -133,6 +133,12 @@ run "${PUSH[@]}" RUNBOOK_VERSION=4.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=go
 rm -f deploy.yaml
 
 # --- server answers -------------------------------------------------------
+cp -R "$WORK/repo" "$WORK/drift" && echo "SERVER_DRIFT" >> "$WORK/drift/docs/runbooks/down.md"
+(cd "$WORK/drift" && run "${PUSH[@]}" RUNBOOK_VERSION=5.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
+  && grep -qF '::warning file=deploy.yaml,title=dependency-unseen::service "authz" is declared but was not seen' "$WORK/stdout" \
+  && grep -qF '::warning file=runbook.yaml,title=dependency-undeclared::dependsOn: service "rates" was seen but is not declared' "$WORK/stdout" \
+  && [ "$(grep -c 'title=procedure-unused' "$WORK/stdout")" = 1 ] && [ "$(output warnings)" = 3 ] \
+  && pass "201 with warnings: dependency drift annotated, the lint's own not repeated" || fail "server warnings"
 cp -R "$WORK/repo" "$WORK/lint422" && echo "SERVER_LINT" >> "$WORK/lint422/docs/runbooks/down.md"
 if (cd "$WORK/lint422" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "422 should fail"; else
   grep -qF '::error file=docs/runbooks/down.md,line=3,title=link-resolves::link "x.md" does not resolve' "$WORK/stdout" \

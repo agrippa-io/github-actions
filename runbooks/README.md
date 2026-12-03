@@ -35,7 +35,11 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    deploy.yaml's `name` and `dependencies.services` / `datastores`, which the
    service merges with `dependsOn` and the Kafka topics into the declared
    dependency graph. It is left out without a deploy.yaml; an entry that is not
-   a slug becomes a `dependency graph` warning annotation.
+   a slug becomes a `dependency graph` warning annotation. Since v1.23.0
+   (runbooks-0 6.3) the warnings the service answers with are annotated too,
+   except those lint already reported. They are the dependency drift a PR's
+   lint cannot see: `dependency-unseen` and `dependency-undeclared` compare
+   what the run book declares with live traces. They never fail the step.
 
 | Answer | Step |
 |---|---|
@@ -119,7 +123,7 @@ needed: the CLI is vendored in the action.
 | `outcome` | `linted`, `created`, `unchanged`, `skipped` or `dry-run` |
 | `version` | the version label, when publishing |
 | `status` | HTTP status, empty when nothing was sent |
-| `errors` / `warnings` | lint counts |
+| `errors` / `warnings` | lint counts; after a publish `warnings` includes the service's own |
 
 **Version label.** The default is `<package.json version>+<short sha>`, e.g.
 `1.4.0+abc1234`. Versions are immutable on the server. A per-commit label means
@@ -152,7 +156,7 @@ node-service-runbooks `src/cli/agrippaRunbook/README.md`.
 
 - `runbooks/actions/publish-runbook/test/run.sh` runs `publish.sh` and the real
   bundle against a stub Run Book API (`test/stub_server.py`). It covers lint
-  annotations, the auto mode, every server answer, the skip path, dry runs and
+  annotations, the auto mode, every server answer and its warnings, the skip path, dry runs and
   input errors.
 - `runbooks/actions/check-runbook-urls/test/run.sh` runs `check.sh` with the
   vendored CLI over annotated and stale fixtures: annotations, outputs, a
