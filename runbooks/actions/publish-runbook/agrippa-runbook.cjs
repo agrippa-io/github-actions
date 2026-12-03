@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@4f42e7ff61d882db641cd3f5630f8c07299fdbb9 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@6c1d0697eb1e1d6e0c0082752061eca4bd098b24 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11762,17 +11762,74 @@ var dependencySchema = external_exports.object({
   procedure: procedureRef.optional(),
   description
 }).strict();
-var workflowStepSchema = external_exports.object({
+var procedureStepSchema = external_exports.object({
+  /** Absent: `type` marks the steps of a cross-service flow. */
+  type: external_exports.undefined(),
   procedure: procedureRef,
   /** What this step is for in this workflow. */
   note: external_exports.string().max(500).optional()
 }).strict();
+var OPERATION_PATTERN = /^[A-Z]{1,16} \/\S{0,499}$/;
+var topic = external_exports.string().regex(TOPIC_PATTERN, "expected a topic name");
+var successSignalSchema = external_exports.object({
+  signal: external_exports.string().min(1).max(500).describe("What shows that the step worked"),
+  datasource: external_exports.enum(DATASOURCES).optional(),
+  query: query.optional()
+}).strict().superRefine((s, ctx) => {
+  if (s.datasource === void 0 !== (s.query === void 0)) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: [s.query === void 0 ? "query" : "datasource"], message: "datasource and query go together" });
+  }
+});
+var recoverySchema = external_exports.object({
+  procedure: procedureRef,
+  /** The source whose run book has the procedure, when it is not this one (`platform-technology`). */
+  source: slug.describe("The source key whose run book has the procedure; this one when left out").optional()
+}).strict();
+var flowStep = {
+  /** Unique in the workflow, so health and traces can name the step. */
+  id: slug,
+  name,
+  /** The source that runs the step: its key or deploy name. */
+  service: slug.describe("The source that runs the step: its key or deploy name"),
+  success: successSignalSchema,
+  /** What the flow does when this step fails. */
+  failurePolicy: failurePolicySchema,
+  recovery: recoverySchema,
+  note: external_exports.string().max(500).optional()
+};
+var requestStepSchema = external_exports.object({
+  type: external_exports.literal("request"),
+  ...flowStep,
+  operation: external_exports.string().regex(OPERATION_PATTERN, 'expected an operation like "POST /path"')
+}).strict();
+var produceStepSchema = external_exports.object({ type: external_exports.literal("produce"), ...flowStep, topic }).strict();
+var consumeStepSchema = external_exports.object({
+  type: external_exports.literal("consume"),
+  ...flowStep,
+  topic,
+  /** Whose lag shows how far behind the step is. */
+  consumerGroup: external_exports.string().min(1).max(249).optional(),
+  /** Where messages go that it gives up on, when the consumer has one. */
+  deadLetterTopic: topic.optional()
+}).strict();
+var workflowStepSchema = external_exports.discriminatedUnion("type", [procedureStepSchema, requestStepSchema, produceStepSchema, consumeStepSchema]);
 var workflowSchema = external_exports.object({
   id: slug,
   name,
   description,
   steps: external_exports.array(workflowStepSchema).min(1).max(MAX_ENTRIES)
-}).strict();
+}).strict().superRefine((w, ctx) => {
+  const flow = w.steps[0]?.type !== void 0;
+  const seen = /* @__PURE__ */ new Set();
+  w.steps.forEach((s, i) => {
+    if (s.type !== void 0 !== flow) {
+      ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: ["steps", i], message: "a workflow is either a list of procedures or a flow (steps with a type), not both" });
+    }
+    if (s.type === void 0) return;
+    if (seen.has(s.id)) ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: ["steps", i, "id"], message: `step id "${s.id}" is listed twice` });
+    seen.add(s.id);
+  });
+});
 var DOCS_SOURCE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 var DOCS_OPERATION_ID_PATTERN = /^[A-Za-z0-9_.:$-]{1,200}$/;
 var ERROR_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,100}$/;
@@ -11861,7 +11918,11 @@ function procedureRefs(m) {
   m.dependsOn.forEach((d, i) => {
     if (d.procedure) refs.push({ ref: d.procedure, path: ["dependsOn", i, "procedure"] });
   });
-  m.workflows.forEach((w, i) => w.steps.forEach((s, j) => refs.push({ ref: s.procedure, path: ["workflows", i, "steps", j, "procedure"] })));
+  m.workflows.forEach((w, i) => w.steps.forEach((s, j) => {
+    const path = ["workflows", i, "steps", j];
+    if (s.type === void 0) refs.push({ ref: s.procedure, path: [...path, "procedure"] });
+    else if ((s.recovery.source ?? m.key) === m.key) refs.push({ ref: s.recovery.procedure, path: [...path, "recovery", "procedure"] });
+  }));
   return refs;
 }
 
@@ -16636,6 +16697,13 @@ function lintDependencies(m) {
   });
   return issues;
 }
+function lintFlows(m) {
+  return m.workflows.flatMap((w, i) => w.steps.flatMap((s, j) => {
+    if (s.type === void 0) return [];
+    const needs = BEHAVIOUR_NEEDS[s.failurePolicy.behaviour];
+    return needs && s.failurePolicy[needs] === void 0 ? [issue("failure-policy-complete", ["workflows", i, "steps", j, "failurePolicy", needs], `step "${s.id}" of workflow "${w.id}" has behaviour "${s.failurePolicy.behaviour}" but no ${needs}`)] : [];
+  }));
+}
 function lintProcedures(m, bundle, scope) {
   const issues = [];
   const ids = new Set(m.procedures.map((p) => p.id));
@@ -16687,7 +16755,7 @@ function lintProcedures(m, bundle, scope) {
 }
 function lintRunbook(m, bundle, options = {}) {
   const scope = options.scope ?? "repo";
-  const issues = [...lintAlerts(m, bundle, scope), ...lintDependencies(m)];
+  const issues = [...lintAlerts(m, bundle, scope), ...lintDependencies(m), ...lintFlows(m)];
   if (scope === "repo") {
     m.monitoring.dashboards.forEach((d, i) => {
       if (d.path && !bundle.has(d.path)) issues.push(issue("dashboard-file-exists", ["monitoring", "dashboards", i, "path"], `dashboard file "${d.path}" is not in the run book`));

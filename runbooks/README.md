@@ -84,6 +84,12 @@ Since v1.23.0 (runbooks-0 6.4) a `dependsOn` entry may carry a `failurePolicy`:
 dependency without a policy is a `critical-dependency-has-failure-policy`
 warning. Older tags reject the field as a schema error.
 
+Since v1.25.0 (runbooks-0 7.1) a workflow's steps may be the calls and messages
+of a cross-service flow: `type` `request`, `produce` or `consume`, with
+`service`, `operation` or `topic`, `success`, `failurePolicy` and `recovery`.
+`failure-policy-complete` and `procedure-ref-resolves` check them too. Older
+tags reject these steps as a schema error.
+
 ### Wire a repo
 
 ```yaml

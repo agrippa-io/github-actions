@@ -150,6 +150,31 @@ if (cd "$WORK/policy" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN
     && pass "failure policy: circuit-breaker without breaker settings fails" || fail "incomplete failure policy"
 fi
 
+# --- cross-service workflow steps (runbooks-0 7.1) ------------------------
+cp -R "$WORK/repo" "$WORK/flow"
+cat >> "$WORK/flow/runbook.yaml" <<'YAML'
+workflows:
+  - id: sign-up
+    name: Sign up
+    steps:
+      - id: send
+        name: Send the email
+        type: consume
+        service: emailer
+        topic: email.send-requested
+        success: { signal: Sent. }
+        failurePolicy: { behaviour: retry, userImpact: No email., retry: { attempts: 5 } }
+        recovery: { procedure: kafka-consumer-lag, source: platform-technology }
+YAML
+(cd "$WORK/flow" && run "${PUSH[@]}" RUNBOOK_VERSION=7.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
+  && [ "$(last '.workflows[0].steps[0] | [.type, .topic, .recovery.source] | join(",")')" = "consume,email.send-requested,platform-technology" ] \
+  && pass "workflow: flow steps sent with the manifest" || fail "workflow flow steps"
+sed -i.bak 's/, retry: { attempts: 5 }//' "$WORK/flow/runbook.yaml"
+if (cd "$WORK/flow" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "incomplete flow step should fail"; else
+  grep -qF 'title=failure-policy-complete::workflows.0.steps.0.failurePolicy.retry: step "send" of workflow "sign-up" has behaviour "retry" but no retry' "$WORK/stdout" \
+    && pass "workflow: a step's retry policy without retry settings fails" || fail "incomplete flow step"
+fi
+
 # --- server answers -------------------------------------------------------
 cp -R "$WORK/repo" "$WORK/drift" && echo "SERVER_DRIFT" >> "$WORK/drift/docs/runbooks/down.md"
 (cd "$WORK/drift" && run "${PUSH[@]}" RUNBOOK_VERSION=5.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
