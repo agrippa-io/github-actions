@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@6c1d0697eb1e1d6e0c0082752061eca4bd098b24 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@fe662497bcac6c5fd9fe66be359858b20db85802 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -7526,9 +7526,6 @@ function parseAlertRules(source) {
 // src/lib/runbookLint/runbookLint.ts
 var import_path = require("path");
 
-// src/lib/procedureStructure/procedureStructure.ts
-var import_yaml5 = __toESM(require_dist());
-
 // node_modules/zod/v3/external.js
 var external_exports = {};
 __export(external_exports, {
@@ -11926,6 +11923,363 @@ function procedureRefs(m) {
   return refs;
 }
 
+// src/lib/techInventory/techInventory.ts
+var import_yaml4 = __toESM(require_dist());
+var TECH_INVENTORY_VERSION = 1;
+var TECH_SOURCES = ["runbook.yaml", "package.json", "package-lock.json", "deploy.yaml", "Dockerfile"];
+var INVENTORY_DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
+var INVENTORY_BROKER_KINDS = ["kafka", "rabbitmq", "other"];
+var LIBRARY_CATEGORIES = ["agrippa", "framework", "datastore-client", "broker-client", "auth", "other"];
+var MAX_LIBRARIES = 1e3;
+var MAX_INVENTORY_ENTRIES = 200;
+var text2 = (max) => external_exports.string().min(1).max(max);
+var sources = external_exports.array(external_exports.enum(TECH_SOURCES)).min(1).max(TECH_SOURCES.length);
+var inventoryClientSchema = external_exports.object({
+  name: text2(214),
+  version: text2(100).nullable()
+}).strict();
+var inventoryRuntimeSchema = external_exports.object({
+  name: text2(100),
+  /** The version to show: authored, else the runtime image's tag, else the `engines` range. */
+  version: text2(100).nullable(),
+  /** `package.json` `engines.<runtime>` as written (`>=22.0.0`). */
+  declared: text2(100).nullable(),
+  /** The final Dockerfile stage's image (`node:24-alpine`). */
+  image: text2(300).nullable(),
+  sources
+}).strict();
+var inventoryLibrarySchema = external_exports.object({
+  name: text2(214),
+  category: external_exports.enum(LIBRARY_CATEGORIES),
+  /** The version to show: authored, else resolved, else declared. */
+  version: text2(100).nullable(),
+  /** The range in `package.json` (`^1.4.0`). */
+  declared: text2(100).nullable(),
+  /** The version `package-lock.json` resolved it to (`1.4.2`). */
+  resolved: text2(100).nullable(),
+  /** Only in `devDependencies`. */
+  dev: external_exports.boolean(),
+  sources
+}).strict();
+var inventoryDatastoreSchema = external_exports.object({
+  /** The authored name (`runbooks`), else the technology (`postgres`). */
+  name: text2(100),
+  kind: external_exports.enum(INVENTORY_DATASTORE_KINDS),
+  /** The server version: authored only (no file says it). */
+  version: text2(60).nullable(),
+  client: inventoryClientSchema.nullable(),
+  purpose: external_exports.string().max(500).nullable(),
+  sources
+}).strict();
+var inventoryBrokerSchema = external_exports.object({
+  name: text2(100),
+  kind: external_exports.enum(INVENTORY_BROKER_KINDS),
+  version: text2(60).nullable(),
+  client: inventoryClientSchema.nullable(),
+  topics: external_exports.array(external_exports.string().max(249)).max(MAX_INVENTORY_ENTRIES),
+  purpose: external_exports.string().max(500).nullable(),
+  sources
+}).strict();
+var inventoryImageSchema = external_exports.object({
+  /** As written after `FROM` (`node:24-alpine`). */
+  ref: text2(300),
+  /** Repository without the tag (`node`). */
+  name: text2(300),
+  tag: text2(128).nullable(),
+  digest: text2(100).nullable(),
+  /** Every `AS` stage built from it, in order. */
+  stages: external_exports.array(text2(100)).max(MAX_INVENTORY_ENTRIES),
+  /** The image of the last stage: what runs. */
+  final: external_exports.boolean(),
+  sources
+}).strict();
+var technologyInventorySchema = external_exports.object({
+  version: external_exports.literal(TECH_INVENTORY_VERSION),
+  runtime: inventoryRuntimeSchema.nullable(),
+  libraries: external_exports.array(inventoryLibrarySchema).max(MAX_LIBRARIES),
+  datastores: external_exports.array(inventoryDatastoreSchema).max(MAX_INVENTORY_ENTRIES),
+  brokers: external_exports.array(inventoryBrokerSchema).max(MAX_INVENTORY_ENTRIES),
+  images: external_exports.array(inventoryImageSchema).max(MAX_INVENTORY_ENTRIES)
+}).strict();
+function emptyInventory() {
+  return { version: TECH_INVENTORY_VERSION, runtime: null, libraries: [], datastores: [], brokers: [], images: [] };
+}
+var DATASTORE_CLIENTS = {
+  pg: "postgres",
+  postgres: "postgres",
+  "drizzle-orm": "postgres",
+  ioredis: "redis",
+  redis: "redis",
+  mongodb: "mongo",
+  mongoose: "mongo",
+  "@elastic/elasticsearch": "elasticsearch",
+  "@openfga/sdk": "openfga",
+  "@aws-sdk/client-s3": "object-store"
+};
+var BROKER_CLIENTS = {
+  kafkajs: "kafka",
+  "@confluentinc/kafka-javascript": "kafka",
+  amqplib: "rabbitmq"
+};
+var FRAMEWORKS = /* @__PURE__ */ new Set(["express", "fastify", "koa", "@nestjs/core", "react", "react-dom", "next", "vite", "zod"]);
+var AUTH = /* @__PURE__ */ new Set(["jose", "openid-client", "jsonwebtoken", "passport", "oidc-provider"]);
+var CLIENT_PREFERENCE = ["pg", "postgres", "ioredis", "redis", "mongodb", "mongoose", "kafkajs"];
+function libraryCategory(name3) {
+  if (name3.startsWith("@agrippa-io/")) return "agrippa";
+  if (name3 in DATASTORE_CLIENTS) return "datastore-client";
+  if (name3 in BROKER_CLIENTS) return "broker-client";
+  if (FRAMEWORKS.has(name3)) return "framework";
+  if (AUTH.has(name3)) return "auth";
+  return "other";
+}
+var DEPLOY_DATASTORES = {
+  postgres: { datastore: "postgres" },
+  mongo: { datastore: "mongo" },
+  redis: { datastore: "redis" },
+  search: { datastore: "elasticsearch" },
+  openfga: { datastore: "openfga" },
+  kafka: { broker: "kafka" }
+};
+var stringMap2 = (value) => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((e) => typeof e[1] === "string"));
+};
+var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function parsePackageJson(text3) {
+  const json = JSON.parse(text3);
+  if (!isObject2(json)) throw new Error("expected a JSON object");
+  return {
+    engines: stringMap2(json.engines),
+    dependencies: stringMap2(json.dependencies),
+    devDependencies: stringMap2(json.devDependencies)
+  };
+}
+function parseLockfile(text3, names) {
+  const json = JSON.parse(text3);
+  if (!isObject2(json)) throw new Error("expected a JSON object");
+  const packages = isObject2(json.packages) ? json.packages : {};
+  const legacy = isObject2(json.dependencies) ? json.dependencies : {};
+  const resolved = /* @__PURE__ */ new Map();
+  for (const name3 of names) {
+    const entry = packages[`node_modules/${name3}`] ?? legacy[name3];
+    if (isObject2(entry) && typeof entry.version === "string") resolved.set(name3, entry.version);
+  }
+  return resolved;
+}
+var strings = (value) => Array.isArray(value) ? value.filter((d) => typeof d === "string") : [];
+function parseDeployYaml(text3) {
+  const doc = (0, import_yaml4.parse)(text3);
+  if (!isObject2(doc)) throw new Error("expected a YAML mapping");
+  const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
+  return {
+    name: typeof doc.name === "string" ? doc.name : null,
+    services: strings(deps.services),
+    datastores: strings(deps.datastores)
+  };
+}
+function parseDockerfile(text3) {
+  const stages = [];
+  const names = /* @__PURE__ */ new Set();
+  let finalImage = null;
+  for (const raw of text3.split(/\r?\n/)) {
+    const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(raw);
+    if (!match) continue;
+    const image = match[1];
+    const stage = match[2]?.toLowerCase() ?? null;
+    if (names.has(image.toLowerCase())) {
+      finalImage = stages.find((s) => s.stage === image.toLowerCase())?.image ?? null;
+    } else if (image === "scratch" || image.includes("$")) {
+      finalImage = null;
+    } else {
+      stages.push({ image, stage });
+      finalImage = image;
+    }
+    if (stage !== null) names.add(stage);
+  }
+  return { stages, finalImage };
+}
+function parseImageRef(ref) {
+  const [withTag, digest] = ref.split("@");
+  const slash = withTag.lastIndexOf("/");
+  const colon = withTag.lastIndexOf(":");
+  const hasTag = colon > slash;
+  return {
+    name: hasTag ? withTag.slice(0, colon) : withTag,
+    tag: hasTag ? withTag.slice(colon + 1) : null,
+    digest: digest ?? null
+  };
+}
+function tagVersion(tag) {
+  const match = tag === null ? null : /^v?(\d+(?:\.\d+){0,2})(?:$|[-_])/.exec(tag);
+  return match ? match[1] : null;
+}
+var RUNTIME_IMAGES = { node: "node", "library/node": "node", "docker.io/library/node": "node" };
+function deriveLibraries(pkg, resolved, lockSeen) {
+  const all = /* @__PURE__ */ new Map();
+  const add = (deps, dev) => {
+    for (const [name3, declared] of Object.entries(deps)) {
+      if (all.has(name3)) continue;
+      const version = resolved.get(name3) ?? null;
+      all.set(name3, {
+        name: name3,
+        category: libraryCategory(name3),
+        version: version ?? declared,
+        declared,
+        resolved: version,
+        dev,
+        sources: lockSeen && version !== null ? ["package.json", "package-lock.json"] : ["package.json"]
+      });
+    }
+  };
+  add(pkg.dependencies, false);
+  add(pkg.devDependencies, true);
+  return [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_LIBRARIES);
+}
+function clientFor(libraries, kindOf, kind) {
+  const candidates = libraries.filter((l) => !l.dev && kindOf(l.name) === kind);
+  if (candidates.length === 0) return null;
+  const rank = (name3) => {
+    const i = CLIENT_PREFERENCE.indexOf(name3);
+    return i === -1 ? CLIENT_PREFERENCE.length : i;
+  };
+  const best = [...candidates].sort((a, b) => rank(a.name) - rank(b.name))[0];
+  return { client: { name: best.name, version: best.version }, sources: best.sources };
+}
+var union = (...lists) => TECH_SOURCES.filter((s) => lists.some((l) => l.includes(s)));
+function deriveTechnologyInventory(read) {
+  const warnings = [];
+  const attempt = (path, parse3) => {
+    const content2 = read(path);
+    if (content2 === void 0) return null;
+    try {
+      return parse3(content2);
+    } catch (err) {
+      warnings.push(`${path}: ${err.message}`);
+      return null;
+    }
+  };
+  const pkg = attempt("package.json", parsePackageJson);
+  const names = pkg ? [...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)] : [];
+  const lock = pkg ? attempt("package-lock.json", (t2) => parseLockfile(t2, names)) : null;
+  const deploy = attempt("deploy.yaml", parseDeployYaml);
+  const docker = attempt("Dockerfile", parseDockerfile);
+  const inventory = emptyInventory();
+  inventory.libraries = pkg ? deriveLibraries(pkg, lock ?? /* @__PURE__ */ new Map(), lock !== null) : [];
+  if (docker) {
+    const byRef = /* @__PURE__ */ new Map();
+    for (const { image, stage } of docker.stages) {
+      const entry = byRef.get(image) ?? { ref: image, ...parseImageRef(image), stages: [], final: false, sources: ["Dockerfile"] };
+      if (stage !== null) entry.stages.push(stage);
+      byRef.set(image, entry);
+    }
+    for (const entry of byRef.values()) entry.final = entry.ref === docker.finalImage;
+    inventory.images = [...byRef.values()];
+  }
+  const finalImage = inventory.images.find((i) => i.final) ?? null;
+  const runtimeImage = finalImage !== null && RUNTIME_IMAGES[finalImage.name] ? finalImage : null;
+  const declared = pkg?.engines.node ?? null;
+  if (runtimeImage !== null || declared !== null) {
+    inventory.runtime = {
+      name: "node",
+      version: tagVersion(runtimeImage?.tag ?? null) ?? declared,
+      declared,
+      image: runtimeImage?.ref ?? null,
+      sources: union(declared !== null ? ["package.json"] : [], runtimeImage !== null ? ["Dockerfile"] : [])
+    };
+  }
+  const datastoreKinds = /* @__PURE__ */ new Map();
+  const brokerKinds = /* @__PURE__ */ new Map();
+  for (const d of deploy?.datastores ?? []) {
+    const known = DEPLOY_DATASTORES[d];
+    if (known?.datastore) datastoreKinds.set(known.datastore, ["deploy.yaml"]);
+    if (known?.broker) brokerKinds.set(known.broker, ["deploy.yaml"]);
+  }
+  for (const library of inventory.libraries.filter((l) => !l.dev)) {
+    const ds = DATASTORE_CLIENTS[library.name];
+    const br = BROKER_CLIENTS[library.name];
+    if (ds && !datastoreKinds.has(ds)) datastoreKinds.set(ds, []);
+    if (br && !brokerKinds.has(br)) brokerKinds.set(br, []);
+  }
+  const datastoreOf = (n) => DATASTORE_CLIENTS[n];
+  const brokerOf = (n) => BROKER_CLIENTS[n];
+  inventory.datastores = [...datastoreKinds].map(([kind, from]) => {
+    const client = clientFor(inventory.libraries, datastoreOf, kind);
+    return { name: kind, kind, version: null, client: client?.client ?? null, purpose: null, sources: union(from, client?.sources ?? []) };
+  });
+  inventory.brokers = [...brokerKinds].map(([kind, from]) => {
+    const client = clientFor(inventory.libraries, brokerOf, kind);
+    return { name: kind, kind, version: null, client: client?.client ?? null, topics: [], purpose: null, sources: union(from, client?.sources ?? []) };
+  });
+  return { inventory, warnings };
+}
+
+// src/lib/declaredGraph/declaredGraph.ts
+var DECLARED_GRAPH_VERSION = 1;
+var EDGE_KINDS = [...DEPENDENCY_KINDS, "topic"];
+var EDGE_PROTOCOLS = ["http", "kafka", "amqp", "datastore", "in-process", "other"];
+var EDGE_DIRECTIONS = ["outbound", "produces", "consumes", "both", "unknown"];
+var GRAPH_SOURCES = ["runbook.yaml", "deploy.yaml"];
+var MAX_DEPLOY_ENTRIES = 200;
+var MAX_EDGES = 1e3;
+var slug2 = external_exports.string().regex(SLUG_PATTERN, "expected a lowercase slug");
+var deployDependenciesSchema = external_exports.object({
+  /** The workload's deploy name (`auth`). */
+  name: slug2.nullable(),
+  /** `dependencies.services`: other workloads by deploy name. */
+  services: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES),
+  /** `dependencies.datastores` (`postgres`, `kafka`, `search`, …). */
+  datastores: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES)
+}).strict();
+var declaredEdgeSchema = external_exports.object({
+  /** As declared: a `dependsOn` target, a deploy service name, a datastore, or a topic. */
+  target: external_exports.string().min(1).max(249),
+  kind: external_exports.enum(EDGE_KINDS),
+  protocol: external_exports.enum(EDGE_PROTOCOLS),
+  direction: external_exports.enum(EDGE_DIRECTIONS),
+  /** From `dependsOn` only: null when only deploy.yaml / a topic declares the edge. */
+  criticality: external_exports.enum(DEPENDENCY_CRITICALITIES).nullable(),
+  failureMode: external_exports.string().max(2e3).nullable(),
+  /** The structured failure mode (6.4). Graphs stored before it have no such key: read it as null. */
+  failurePolicy: failurePolicySchema.nullish(),
+  /** The `dependsOn` procedure ref. */
+  procedure: external_exports.string().max(63).nullable(),
+  description: external_exports.string().max(2e3).nullable(),
+  /** Topic edges: the `technology.queues[].name` the topic lives on. */
+  broker: external_exports.string().max(100).nullable(),
+  sources: external_exports.array(external_exports.enum(GRAPH_SOURCES)).min(1).max(GRAPH_SOURCES.length)
+}).strict();
+var declaredGraphSchema = external_exports.object({
+  version: external_exports.literal(DECLARED_GRAPH_VERSION),
+  /** The source's deploy name from deploy.yaml: how other sources' deploy.yaml name it. */
+  deployName: external_exports.string().max(40).nullable(),
+  edges: external_exports.array(declaredEdgeSchema).max(MAX_EDGES)
+}).strict();
+function deriveDeployDependencies(read) {
+  const text3 = read("deploy.yaml");
+  if (text3 === void 0) return { deploy: null, warnings: [] };
+  let parsed;
+  try {
+    parsed = parseDeployYaml(text3);
+  } catch (err) {
+    return { deploy: null, warnings: [`deploy.yaml: ${err.message}`] };
+  }
+  const warnings = [];
+  const keep = (field, names) => names.filter((n) => {
+    const ok = SLUG_PATTERN.test(n);
+    if (!ok) warnings.push(`deploy.yaml: dependencies.${field} "${n}" is not a slug; left out of the dependency graph`);
+    return ok;
+  }).slice(0, MAX_DEPLOY_ENTRIES);
+  const name3 = parsed.name !== null && SLUG_PATTERN.test(parsed.name) ? parsed.name : null;
+  if (parsed.name !== null && name3 === null) warnings.push(`deploy.yaml: name "${parsed.name}" is not a slug; left out of the dependency graph`);
+  return { deploy: { name: name3, services: keep("services", parsed.services), datastores: keep("datastores", parsed.datastores) }, warnings };
+}
+function conventionStem(name3) {
+  return /^node-service-(.+)$/.exec(name3)?.[1] ?? /^node-(.+)-service$/.exec(name3)?.[1] ?? name3;
+}
+
+// src/lib/procedureStructure/procedureStructure.ts
+var import_yaml6 = __toESM(require_dist());
+
 // node_modules/@lezer/common/dist/index.js
 var DefaultBufferLength = 1024;
 var nextPropID = 0;
@@ -15997,7 +16351,7 @@ var parser = LRParser.deserialize({
 });
 
 // src/lib/procedureStructure/stepTypes.ts
-var import_yaml4 = __toESM(require_dist());
+var import_yaml5 = __toESM(require_dist());
 
 // src/lib/metricsProxy/templates.ts
 var HTTP_DURATION = "http_server_duration_milliseconds";
@@ -16238,7 +16592,7 @@ var checkSchema = external_exports.object({
 var TEMPLATE_IDS = METRIC_TEMPLATES.map((t2) => t2.id).join(", ");
 function checkPayload(block) {
   const at = (message) => ({ message: `check step: ${message}`, line: block.line });
-  const doc = (0, import_yaml4.parseDocument)(block.code);
+  const doc = (0, import_yaml5.parseDocument)(block.code);
   if (doc.errors.length > 0) return { issues: [at(`the check block is not valid YAML: ${doc.errors[0].message.split("\n")[0]}`)] };
   const value = doc.toJS();
   if (!value || typeof value !== "object" || Array.isArray(value)) return { issues: [at("the check block must be a mapping")] };
@@ -16318,7 +16672,7 @@ function splitFrontMatter(lines) {
   return { yaml: lines.slice(1, end).join("\n"), start: end + 1 };
 }
 function readFrontMatter(yaml, issues) {
-  const doc = (0, import_yaml5.parseDocument)(yaml);
+  const doc = (0, import_yaml6.parseDocument)(yaml);
   if (doc.errors.length > 0) {
     issues.push({ message: `front matter is not valid YAML: ${doc.errors[0].message.split("\n")[0]}`, line: 1 });
     return {};
@@ -16558,6 +16912,10 @@ var LINT_RULES = {
   "failure-policy-complete": "error",
   /** A `critical` dependency has no structured `failurePolicy` (6.4). */
   "critical-dependency-has-failure-policy": "warning",
+  /** A workflow step of this source names a topic its own `technology.queues` does not produce / consume (7.2). */
+  "workflow-topic-declared": "error",
+  /** A workflow step consumes a topic that nothing in this run book produces: no `produce` step, no queue (7.2). */
+  "workflow-topic-produced": "error",
   /** A procedure id used by an alert, dependency or workflow step is not declared. */
   "procedure-ref-resolves": "error",
   /** A procedure's markdown `path` is not in the bundle. */
@@ -16704,6 +17062,26 @@ function lintFlows(m) {
     return needs && s.failurePolicy[needs] === void 0 ? [issue("failure-policy-complete", ["workflows", i, "steps", j, "failurePolicy", needs], `step "${s.id}" of workflow "${w.id}" has behaviour "${s.failurePolicy.behaviour}" but no ${needs}`)] : [];
   }));
 }
+function lintFlowTopics(m) {
+  const { queues } = m.technology;
+  const listed = {
+    produce: new Set(queues.flatMap((q) => [...q.produces ?? [], ...q.topics])),
+    consume: new Set(queues.flatMap((q) => [...q.consumes ?? [], ...q.topics]))
+  };
+  const steps2 = m.workflows.flatMap((w, i) => w.steps.flatMap((step, j) => step.type === "produce" || step.type === "consume" ? [{ step, workflow: w.id, path: ["workflows", i, "steps", j, "topic"] }] : []));
+  const produced = /* @__PURE__ */ new Set([...listed.produce, ...steps2.flatMap(({ step }) => step.type === "produce" ? [step.topic] : [])]);
+  return steps2.flatMap(({ step, workflow, path }) => {
+    const issues = [];
+    const where = `step "${step.id}" of workflow "${workflow}"`;
+    if (conventionStem(step.service) === conventionStem(m.key) && !listed[step.type].has(step.topic)) {
+      issues.push(issue("workflow-topic-declared", path, `${where} ${step.type}s "${step.topic}", which is not in technology.queues[].${step.type}s`));
+    }
+    if (step.type === "consume" && !produced.has(step.topic)) {
+      issues.push(issue("workflow-topic-produced", path, `${where} consumes "${step.topic}", which nobody produces: fix the name, or add the step that produces it`));
+    }
+    return issues;
+  });
+}
 function lintProcedures(m, bundle, scope) {
   const issues = [];
   const ids = new Set(m.procedures.map((p) => p.id));
@@ -16755,7 +17133,7 @@ function lintProcedures(m, bundle, scope) {
 }
 function lintRunbook(m, bundle, options = {}) {
   const scope = options.scope ?? "repo";
-  const issues = [...lintAlerts(m, bundle, scope), ...lintDependencies(m), ...lintFlows(m)];
+  const issues = [...lintAlerts(m, bundle, scope), ...lintDependencies(m), ...lintFlows(m), ...lintFlowTopics(m)];
   if (scope === "repo") {
     m.monitoring.dashboards.forEach((d, i) => {
       if (d.path && !bundle.has(d.path)) issues.push(issue("dashboard-file-exists", ["monitoring", "dashboards", i, "path"], `dashboard file "${d.path}" is not in the run book`));
@@ -16790,357 +17168,6 @@ function formatLintJson(result) {
   const { ok, errors, warnings, issues } = result;
   return `${JSON.stringify({ ok, errors, warnings, issues }, null, 2)}
 `;
-}
-
-// src/lib/techInventory/techInventory.ts
-var import_yaml6 = __toESM(require_dist());
-var TECH_INVENTORY_VERSION = 1;
-var TECH_SOURCES = ["runbook.yaml", "package.json", "package-lock.json", "deploy.yaml", "Dockerfile"];
-var INVENTORY_DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga", "object-store", "other"];
-var INVENTORY_BROKER_KINDS = ["kafka", "rabbitmq", "other"];
-var LIBRARY_CATEGORIES = ["agrippa", "framework", "datastore-client", "broker-client", "auth", "other"];
-var MAX_LIBRARIES = 1e3;
-var MAX_INVENTORY_ENTRIES = 200;
-var text2 = (max) => external_exports.string().min(1).max(max);
-var sources = external_exports.array(external_exports.enum(TECH_SOURCES)).min(1).max(TECH_SOURCES.length);
-var inventoryClientSchema = external_exports.object({
-  name: text2(214),
-  version: text2(100).nullable()
-}).strict();
-var inventoryRuntimeSchema = external_exports.object({
-  name: text2(100),
-  /** The version to show: authored, else the runtime image's tag, else the `engines` range. */
-  version: text2(100).nullable(),
-  /** `package.json` `engines.<runtime>` as written (`>=22.0.0`). */
-  declared: text2(100).nullable(),
-  /** The final Dockerfile stage's image (`node:24-alpine`). */
-  image: text2(300).nullable(),
-  sources
-}).strict();
-var inventoryLibrarySchema = external_exports.object({
-  name: text2(214),
-  category: external_exports.enum(LIBRARY_CATEGORIES),
-  /** The version to show: authored, else resolved, else declared. */
-  version: text2(100).nullable(),
-  /** The range in `package.json` (`^1.4.0`). */
-  declared: text2(100).nullable(),
-  /** The version `package-lock.json` resolved it to (`1.4.2`). */
-  resolved: text2(100).nullable(),
-  /** Only in `devDependencies`. */
-  dev: external_exports.boolean(),
-  sources
-}).strict();
-var inventoryDatastoreSchema = external_exports.object({
-  /** The authored name (`runbooks`), else the technology (`postgres`). */
-  name: text2(100),
-  kind: external_exports.enum(INVENTORY_DATASTORE_KINDS),
-  /** The server version: authored only (no file says it). */
-  version: text2(60).nullable(),
-  client: inventoryClientSchema.nullable(),
-  purpose: external_exports.string().max(500).nullable(),
-  sources
-}).strict();
-var inventoryBrokerSchema = external_exports.object({
-  name: text2(100),
-  kind: external_exports.enum(INVENTORY_BROKER_KINDS),
-  version: text2(60).nullable(),
-  client: inventoryClientSchema.nullable(),
-  topics: external_exports.array(external_exports.string().max(249)).max(MAX_INVENTORY_ENTRIES),
-  purpose: external_exports.string().max(500).nullable(),
-  sources
-}).strict();
-var inventoryImageSchema = external_exports.object({
-  /** As written after `FROM` (`node:24-alpine`). */
-  ref: text2(300),
-  /** Repository without the tag (`node`). */
-  name: text2(300),
-  tag: text2(128).nullable(),
-  digest: text2(100).nullable(),
-  /** Every `AS` stage built from it, in order. */
-  stages: external_exports.array(text2(100)).max(MAX_INVENTORY_ENTRIES),
-  /** The image of the last stage: what runs. */
-  final: external_exports.boolean(),
-  sources
-}).strict();
-var technologyInventorySchema = external_exports.object({
-  version: external_exports.literal(TECH_INVENTORY_VERSION),
-  runtime: inventoryRuntimeSchema.nullable(),
-  libraries: external_exports.array(inventoryLibrarySchema).max(MAX_LIBRARIES),
-  datastores: external_exports.array(inventoryDatastoreSchema).max(MAX_INVENTORY_ENTRIES),
-  brokers: external_exports.array(inventoryBrokerSchema).max(MAX_INVENTORY_ENTRIES),
-  images: external_exports.array(inventoryImageSchema).max(MAX_INVENTORY_ENTRIES)
-}).strict();
-function emptyInventory() {
-  return { version: TECH_INVENTORY_VERSION, runtime: null, libraries: [], datastores: [], brokers: [], images: [] };
-}
-var DATASTORE_CLIENTS = {
-  pg: "postgres",
-  postgres: "postgres",
-  "drizzle-orm": "postgres",
-  ioredis: "redis",
-  redis: "redis",
-  mongodb: "mongo",
-  mongoose: "mongo",
-  "@elastic/elasticsearch": "elasticsearch",
-  "@openfga/sdk": "openfga",
-  "@aws-sdk/client-s3": "object-store"
-};
-var BROKER_CLIENTS = {
-  kafkajs: "kafka",
-  "@confluentinc/kafka-javascript": "kafka",
-  amqplib: "rabbitmq"
-};
-var FRAMEWORKS = /* @__PURE__ */ new Set(["express", "fastify", "koa", "@nestjs/core", "react", "react-dom", "next", "vite", "zod"]);
-var AUTH = /* @__PURE__ */ new Set(["jose", "openid-client", "jsonwebtoken", "passport", "oidc-provider"]);
-var CLIENT_PREFERENCE = ["pg", "postgres", "ioredis", "redis", "mongodb", "mongoose", "kafkajs"];
-function libraryCategory(name3) {
-  if (name3.startsWith("@agrippa-io/")) return "agrippa";
-  if (name3 in DATASTORE_CLIENTS) return "datastore-client";
-  if (name3 in BROKER_CLIENTS) return "broker-client";
-  if (FRAMEWORKS.has(name3)) return "framework";
-  if (AUTH.has(name3)) return "auth";
-  return "other";
-}
-var DEPLOY_DATASTORES = {
-  postgres: { datastore: "postgres" },
-  mongo: { datastore: "mongo" },
-  redis: { datastore: "redis" },
-  search: { datastore: "elasticsearch" },
-  openfga: { datastore: "openfga" },
-  kafka: { broker: "kafka" }
-};
-var stringMap2 = (value) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter((e) => typeof e[1] === "string"));
-};
-var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function parsePackageJson(text3) {
-  const json = JSON.parse(text3);
-  if (!isObject2(json)) throw new Error("expected a JSON object");
-  return {
-    engines: stringMap2(json.engines),
-    dependencies: stringMap2(json.dependencies),
-    devDependencies: stringMap2(json.devDependencies)
-  };
-}
-function parseLockfile(text3, names) {
-  const json = JSON.parse(text3);
-  if (!isObject2(json)) throw new Error("expected a JSON object");
-  const packages = isObject2(json.packages) ? json.packages : {};
-  const legacy = isObject2(json.dependencies) ? json.dependencies : {};
-  const resolved = /* @__PURE__ */ new Map();
-  for (const name3 of names) {
-    const entry = packages[`node_modules/${name3}`] ?? legacy[name3];
-    if (isObject2(entry) && typeof entry.version === "string") resolved.set(name3, entry.version);
-  }
-  return resolved;
-}
-var strings = (value) => Array.isArray(value) ? value.filter((d) => typeof d === "string") : [];
-function parseDeployYaml(text3) {
-  const doc = (0, import_yaml6.parse)(text3);
-  if (!isObject2(doc)) throw new Error("expected a YAML mapping");
-  const deps = isObject2(doc.dependencies) ? doc.dependencies : {};
-  return {
-    name: typeof doc.name === "string" ? doc.name : null,
-    services: strings(deps.services),
-    datastores: strings(deps.datastores)
-  };
-}
-function parseDockerfile(text3) {
-  const stages = [];
-  const names = /* @__PURE__ */ new Set();
-  let finalImage = null;
-  for (const raw of text3.split(/\r?\n/)) {
-    const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(raw);
-    if (!match) continue;
-    const image = match[1];
-    const stage = match[2]?.toLowerCase() ?? null;
-    if (names.has(image.toLowerCase())) {
-      finalImage = stages.find((s) => s.stage === image.toLowerCase())?.image ?? null;
-    } else if (image === "scratch" || image.includes("$")) {
-      finalImage = null;
-    } else {
-      stages.push({ image, stage });
-      finalImage = image;
-    }
-    if (stage !== null) names.add(stage);
-  }
-  return { stages, finalImage };
-}
-function parseImageRef(ref) {
-  const [withTag, digest] = ref.split("@");
-  const slash = withTag.lastIndexOf("/");
-  const colon = withTag.lastIndexOf(":");
-  const hasTag = colon > slash;
-  return {
-    name: hasTag ? withTag.slice(0, colon) : withTag,
-    tag: hasTag ? withTag.slice(colon + 1) : null,
-    digest: digest ?? null
-  };
-}
-function tagVersion(tag) {
-  const match = tag === null ? null : /^v?(\d+(?:\.\d+){0,2})(?:$|[-_])/.exec(tag);
-  return match ? match[1] : null;
-}
-var RUNTIME_IMAGES = { node: "node", "library/node": "node", "docker.io/library/node": "node" };
-function deriveLibraries(pkg, resolved, lockSeen) {
-  const all = /* @__PURE__ */ new Map();
-  const add = (deps, dev) => {
-    for (const [name3, declared] of Object.entries(deps)) {
-      if (all.has(name3)) continue;
-      const version = resolved.get(name3) ?? null;
-      all.set(name3, {
-        name: name3,
-        category: libraryCategory(name3),
-        version: version ?? declared,
-        declared,
-        resolved: version,
-        dev,
-        sources: lockSeen && version !== null ? ["package.json", "package-lock.json"] : ["package.json"]
-      });
-    }
-  };
-  add(pkg.dependencies, false);
-  add(pkg.devDependencies, true);
-  return [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_LIBRARIES);
-}
-function clientFor(libraries, kindOf, kind) {
-  const candidates = libraries.filter((l) => !l.dev && kindOf(l.name) === kind);
-  if (candidates.length === 0) return null;
-  const rank = (name3) => {
-    const i = CLIENT_PREFERENCE.indexOf(name3);
-    return i === -1 ? CLIENT_PREFERENCE.length : i;
-  };
-  const best = [...candidates].sort((a, b) => rank(a.name) - rank(b.name))[0];
-  return { client: { name: best.name, version: best.version }, sources: best.sources };
-}
-var union = (...lists) => TECH_SOURCES.filter((s) => lists.some((l) => l.includes(s)));
-function deriveTechnologyInventory(read) {
-  const warnings = [];
-  const attempt = (path, parse3) => {
-    const content2 = read(path);
-    if (content2 === void 0) return null;
-    try {
-      return parse3(content2);
-    } catch (err) {
-      warnings.push(`${path}: ${err.message}`);
-      return null;
-    }
-  };
-  const pkg = attempt("package.json", parsePackageJson);
-  const names = pkg ? [...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)] : [];
-  const lock = pkg ? attempt("package-lock.json", (t2) => parseLockfile(t2, names)) : null;
-  const deploy = attempt("deploy.yaml", parseDeployYaml);
-  const docker = attempt("Dockerfile", parseDockerfile);
-  const inventory = emptyInventory();
-  inventory.libraries = pkg ? deriveLibraries(pkg, lock ?? /* @__PURE__ */ new Map(), lock !== null) : [];
-  if (docker) {
-    const byRef = /* @__PURE__ */ new Map();
-    for (const { image, stage } of docker.stages) {
-      const entry = byRef.get(image) ?? { ref: image, ...parseImageRef(image), stages: [], final: false, sources: ["Dockerfile"] };
-      if (stage !== null) entry.stages.push(stage);
-      byRef.set(image, entry);
-    }
-    for (const entry of byRef.values()) entry.final = entry.ref === docker.finalImage;
-    inventory.images = [...byRef.values()];
-  }
-  const finalImage = inventory.images.find((i) => i.final) ?? null;
-  const runtimeImage = finalImage !== null && RUNTIME_IMAGES[finalImage.name] ? finalImage : null;
-  const declared = pkg?.engines.node ?? null;
-  if (runtimeImage !== null || declared !== null) {
-    inventory.runtime = {
-      name: "node",
-      version: tagVersion(runtimeImage?.tag ?? null) ?? declared,
-      declared,
-      image: runtimeImage?.ref ?? null,
-      sources: union(declared !== null ? ["package.json"] : [], runtimeImage !== null ? ["Dockerfile"] : [])
-    };
-  }
-  const datastoreKinds = /* @__PURE__ */ new Map();
-  const brokerKinds = /* @__PURE__ */ new Map();
-  for (const d of deploy?.datastores ?? []) {
-    const known = DEPLOY_DATASTORES[d];
-    if (known?.datastore) datastoreKinds.set(known.datastore, ["deploy.yaml"]);
-    if (known?.broker) brokerKinds.set(known.broker, ["deploy.yaml"]);
-  }
-  for (const library of inventory.libraries.filter((l) => !l.dev)) {
-    const ds = DATASTORE_CLIENTS[library.name];
-    const br = BROKER_CLIENTS[library.name];
-    if (ds && !datastoreKinds.has(ds)) datastoreKinds.set(ds, []);
-    if (br && !brokerKinds.has(br)) brokerKinds.set(br, []);
-  }
-  const datastoreOf = (n) => DATASTORE_CLIENTS[n];
-  const brokerOf = (n) => BROKER_CLIENTS[n];
-  inventory.datastores = [...datastoreKinds].map(([kind, from]) => {
-    const client = clientFor(inventory.libraries, datastoreOf, kind);
-    return { name: kind, kind, version: null, client: client?.client ?? null, purpose: null, sources: union(from, client?.sources ?? []) };
-  });
-  inventory.brokers = [...brokerKinds].map(([kind, from]) => {
-    const client = clientFor(inventory.libraries, brokerOf, kind);
-    return { name: kind, kind, version: null, client: client?.client ?? null, topics: [], purpose: null, sources: union(from, client?.sources ?? []) };
-  });
-  return { inventory, warnings };
-}
-
-// src/lib/declaredGraph/declaredGraph.ts
-var DECLARED_GRAPH_VERSION = 1;
-var EDGE_KINDS = [...DEPENDENCY_KINDS, "topic"];
-var EDGE_PROTOCOLS = ["http", "kafka", "amqp", "datastore", "in-process", "other"];
-var EDGE_DIRECTIONS = ["outbound", "produces", "consumes", "both", "unknown"];
-var GRAPH_SOURCES = ["runbook.yaml", "deploy.yaml"];
-var MAX_DEPLOY_ENTRIES = 200;
-var MAX_EDGES = 1e3;
-var slug2 = external_exports.string().regex(SLUG_PATTERN, "expected a lowercase slug");
-var deployDependenciesSchema = external_exports.object({
-  /** The workload's deploy name (`auth`). */
-  name: slug2.nullable(),
-  /** `dependencies.services`: other workloads by deploy name. */
-  services: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES),
-  /** `dependencies.datastores` (`postgres`, `kafka`, `search`, …). */
-  datastores: external_exports.array(slug2).max(MAX_DEPLOY_ENTRIES)
-}).strict();
-var declaredEdgeSchema = external_exports.object({
-  /** As declared: a `dependsOn` target, a deploy service name, a datastore, or a topic. */
-  target: external_exports.string().min(1).max(249),
-  kind: external_exports.enum(EDGE_KINDS),
-  protocol: external_exports.enum(EDGE_PROTOCOLS),
-  direction: external_exports.enum(EDGE_DIRECTIONS),
-  /** From `dependsOn` only: null when only deploy.yaml / a topic declares the edge. */
-  criticality: external_exports.enum(DEPENDENCY_CRITICALITIES).nullable(),
-  failureMode: external_exports.string().max(2e3).nullable(),
-  /** The structured failure mode (6.4). Graphs stored before it have no such key: read it as null. */
-  failurePolicy: failurePolicySchema.nullish(),
-  /** The `dependsOn` procedure ref. */
-  procedure: external_exports.string().max(63).nullable(),
-  description: external_exports.string().max(2e3).nullable(),
-  /** Topic edges: the `technology.queues[].name` the topic lives on. */
-  broker: external_exports.string().max(100).nullable(),
-  sources: external_exports.array(external_exports.enum(GRAPH_SOURCES)).min(1).max(GRAPH_SOURCES.length)
-}).strict();
-var declaredGraphSchema = external_exports.object({
-  version: external_exports.literal(DECLARED_GRAPH_VERSION),
-  /** The source's deploy name from deploy.yaml: how other sources' deploy.yaml name it. */
-  deployName: external_exports.string().max(40).nullable(),
-  edges: external_exports.array(declaredEdgeSchema).max(MAX_EDGES)
-}).strict();
-function deriveDeployDependencies(read) {
-  const text3 = read("deploy.yaml");
-  if (text3 === void 0) return { deploy: null, warnings: [] };
-  let parsed;
-  try {
-    parsed = parseDeployYaml(text3);
-  } catch (err) {
-    return { deploy: null, warnings: [`deploy.yaml: ${err.message}`] };
-  }
-  const warnings = [];
-  const keep = (field, names) => names.filter((n) => {
-    const ok = SLUG_PATTERN.test(n);
-    if (!ok) warnings.push(`deploy.yaml: dependencies.${field} "${n}" is not a slug; left out of the dependency graph`);
-    return ok;
-  }).slice(0, MAX_DEPLOY_ENTRIES);
-  const name3 = parsed.name !== null && SLUG_PATTERN.test(parsed.name) ? parsed.name : null;
-  if (parsed.name !== null && name3 === null) warnings.push(`deploy.yaml: name "${parsed.name}" is not a slug; left out of the dependency graph`);
-  return { deploy: { name: name3, services: keep("services", parsed.services), datastores: keep("datastores", parsed.datastores) }, warnings };
 }
 
 // src/cli/agrippaRunbook/agrippaRunbook.ts

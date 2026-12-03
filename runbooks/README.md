@@ -90,6 +90,14 @@ of a cross-service flow: `type` `request`, `produce` or `consume`, with
 `failure-policy-complete` and `procedure-ref-resolves` check them too. Older
 tags reject these steps as a schema error.
 
+Since v1.26.0 (runbooks-0 7.2) lint also checks a workflow's topics.
+`workflow-topic-produced` fails when a step consumes a topic that nothing in the
+run book produces, neither `technology.queues` nor a `produce` step.
+`workflow-topic-declared` fails when a step of the run book's own service uses a
+topic its `queues` do not list. A publish can also answer with the warning
+`workflow-topic-mismatch`: the platform's event contracts or another run book
+contradict a step.
+
 ### Wire a repo
 
 ```yaml
