@@ -54,6 +54,11 @@ class Handler(BaseHTTPRequestHandler):
         if key in STORE:
             return self.reply(200, {'outcome': 'unchanged'}) if STORE[key] == digest else self.reply(409, {'message': 'different content'})
         STORE[key] = digest
+        if any('SERVER_DRIFT' in md for md in body['bundle'].values()):
+            return self.reply(201, {'outcome': 'created', 'warnings': [
+                {'rule': 'procedure-unused', 'severity': 'warning', 'path': ['procedures', 1, 'id'], 'message': 'procedure "spare" is not used by any alert, dependency or workflow'},
+                {'rule': 'dependency-unseen', 'severity': 'warning', 'path': [], 'message': 'service "authz" is declared but was not seen', 'file': 'deploy.yaml'},
+                {'rule': 'dependency-undeclared', 'severity': 'warning', 'path': ['dependsOn'], 'message': 'service "rates" was seen but is not declared'}]})
         return self.reply(201, {'outcome': 'created'})
 
 

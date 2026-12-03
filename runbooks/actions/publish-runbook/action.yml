@@ -77,7 +77,7 @@ outputs:
     description: 'Number of lint errors.'
     value: ${{ steps.run.outputs.errors }}
   warnings:
-    description: 'Number of lint warnings.'
+    description: 'Number of lint warnings, plus the ones the service added on publish (dependency drift).'
     value: ${{ steps.run.outputs.warnings }}
 
 runs:
