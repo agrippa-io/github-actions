@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@e91aa9e228cacf5ff713bb035f2bb1a1c82a3011 by build-cli.sh. Do not edit; rebuild.
+// agrippa-runbook, bundled from agrippa-io/node-service-runbooks@4f42e7ff61d882db641cd3f5630f8c07299fdbb9 by build-cli.sh. Do not edit; rebuild.
 "use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -11594,6 +11594,9 @@ var DATASTORE_KINDS = ["postgres", "redis", "mongo", "elasticsearch", "openfga",
 var QUEUE_KINDS = ["kafka", "rabbitmq", "other"];
 var DEPENDENCY_KINDS = ["service", "library", "application", "datastore", "queue", "external"];
 var DEPENDENCY_CRITICALITIES = ["critical", "degraded", "optional"];
+var FAILURE_BEHAVIOURS = ["retry", "circuit-breaker", "degraded", "fail-fast", "hard-fail", "queue-and-retry"];
+var BACKOFF_STRATEGIES = ["none", "fixed", "exponential"];
+var MAX_POLICY_MS = 864e5;
 var PROCEDURE_KINDS = ["triage", "diagnostic", "mitigation", "maintenance"];
 var MAX_ENTRIES = 200;
 var slug = external_exports.string().regex(SLUG_PATTERN, "expected a lowercase slug");
@@ -11705,6 +11708,44 @@ var technologySchema = external_exports.object({
   datastores: list(datastoreSchema),
   queues: list(queueSchema)
 }).strict();
+var policyMs = external_exports.number().int().positive().max(MAX_POLICY_MS);
+var policyCount = external_exports.number().int().positive().max(1e3);
+var retryPolicySchema = external_exports.object({
+  /** Calls in total, the first one included (`3` = one call and two retries). */
+  attempts: policyCount.describe("Calls in total, the first one included"),
+  backoff: external_exports.enum(BACKOFF_STRATEGIES).optional(),
+  /** The wait before the first retry. */
+  initialDelayMs: policyMs.optional(),
+  /** The longest wait between two attempts. */
+  maxDelayMs: policyMs.optional(),
+  /** The HTTP methods retried, when not all are. */
+  methods: external_exports.array(external_exports.string().regex(/^[A-Z]{1,16}$/, "expected an upper-case HTTP method")).min(1).max(20).optional()
+}).strict().superRefine((r, ctx) => {
+  if (r.initialDelayMs !== void 0 && r.maxDelayMs !== void 0 && r.maxDelayMs < r.initialDelayMs) {
+    ctx.addIssue({ code: external_exports.ZodIssueCode.custom, path: ["maxDelayMs"], message: "maxDelayMs is less than initialDelayMs" });
+  }
+});
+var breakerPolicySchema = external_exports.object({
+  /** Failures in a row that open the breaker. */
+  failureThreshold: policyCount.describe("Failures in a row that open the breaker"),
+  /** How long it stays open before it half-opens and lets calls through. */
+  resetTimeoutMs: policyMs.describe("How long it stays open before it half-opens"),
+  /** Successes while half-open that close it. */
+  successThreshold: policyCount.describe("Successes while half-open that close it").optional(),
+  /** What one breaker covers, when that is not the whole edge. */
+  scope: external_exports.string().min(1).max(500).describe("What one breaker covers").optional()
+}).strict();
+var failurePolicySchema = external_exports.object({
+  behaviour: external_exports.enum(FAILURE_BEHAVIOURS),
+  /** What a user (or calling service) notices. */
+  userImpact: external_exports.string().min(1).max(2e3),
+  /** How long one attempt may take. */
+  timeoutMs: policyMs.describe("How long one attempt may take").optional(),
+  retry: retryPolicySchema.optional(),
+  breaker: breakerPolicySchema.optional(),
+  /** What it answers or uses instead of the target. */
+  fallback: external_exports.string().min(1).max(2e3).optional()
+}).strict();
 var dependencySchema = external_exports.object({
   /** Another source's key (or an external system's slug). */
   target: slug,
@@ -11712,6 +11753,11 @@ var dependencySchema = external_exports.object({
   criticality: external_exports.enum(DEPENDENCY_CRITICALITIES),
   /** What this source does when the target is down. Lint (2.5) requires one. */
   failureMode: external_exports.string().min(1).max(2e3).optional(),
+  /**
+   * The same, structured (6.4). Optional (not defaulted) so the content hash
+   * of existing manifests does not change.
+   */
+  failurePolicy: failurePolicySchema.optional(),
   /** The procedure to follow when the target fails. */
   procedure: procedureRef.optional(),
   description
@@ -16445,8 +16491,12 @@ var LINT_RULES = {
   "schema": "error",
   /** An alert has no `procedure`: a responder paged by it has nowhere to start. */
   "alert-has-procedure": "error",
-  /** A `dependsOn` entry has no `failureMode`: nobody wrote down what breaks. */
+  /** A `dependsOn` entry has neither `failureMode` nor `failurePolicy`: nobody wrote down what breaks. */
   "dependency-has-failure-mode": "error",
+  /** A `failurePolicy` lacks the settings its `behaviour` names (`circuit-breaker` without `breaker`, 6.4). */
+  "failure-policy-complete": "error",
+  /** A `critical` dependency has no structured `failurePolicy` (6.4). */
+  "critical-dependency-has-failure-policy": "warning",
   /** A procedure id used by an alert, dependency or workflow step is not declared. */
   "procedure-ref-resolves": "error",
   /** A procedure's markdown `path` is not in the bundle. */
@@ -16565,6 +16615,27 @@ function lintRunbookUrls(m, bundle, files) {
   }
   return issues;
 }
+var BEHAVIOUR_NEEDS = {
+  "retry": "retry",
+  "circuit-breaker": "breaker",
+  "degraded": "fallback"
+};
+function lintDependencies(m) {
+  const issues = [];
+  m.dependsOn.forEach((d, i) => {
+    const policy = d.failurePolicy;
+    if (!d.failureMode && !policy) {
+      issues.push(issue("dependency-has-failure-mode", ["dependsOn", i, "failureMode"], `dependency "${d.target}" has no failureMode`));
+    } else if (!policy && d.criticality === "critical") {
+      issues.push(issue("critical-dependency-has-failure-policy", ["dependsOn", i, "failurePolicy"], `critical dependency "${d.target}" has no failurePolicy`));
+    }
+    const needs = policy && BEHAVIOUR_NEEDS[policy.behaviour];
+    if (needs && policy[needs] === void 0) {
+      issues.push(issue("failure-policy-complete", ["dependsOn", i, "failurePolicy", needs], `dependency "${d.target}" has behaviour "${policy.behaviour}" but no ${needs}`));
+    }
+  });
+  return issues;
+}
 function lintProcedures(m, bundle, scope) {
   const issues = [];
   const ids = new Set(m.procedures.map((p) => p.id));
@@ -16616,10 +16687,7 @@ function lintProcedures(m, bundle, scope) {
 }
 function lintRunbook(m, bundle, options = {}) {
   const scope = options.scope ?? "repo";
-  const issues = [...lintAlerts(m, bundle, scope)];
-  m.dependsOn.forEach((d, i) => {
-    if (!d.failureMode) issues.push(issue("dependency-has-failure-mode", ["dependsOn", i, "failureMode"], `dependency "${d.target}" has no failureMode`));
-  });
+  const issues = [...lintAlerts(m, bundle, scope), ...lintDependencies(m)];
   if (scope === "repo") {
     m.monitoring.dashboards.forEach((d, i) => {
       if (d.path && !bundle.has(d.path)) issues.push(issue("dashboard-file-exists", ["monitoring", "dashboards", i, "path"], `dashboard file "${d.path}" is not in the run book`));
@@ -16972,6 +17040,8 @@ var declaredEdgeSchema = external_exports.object({
   /** From `dependsOn` only: null when only deploy.yaml / a topic declares the edge. */
   criticality: external_exports.enum(DEPENDENCY_CRITICALITIES).nullable(),
   failureMode: external_exports.string().max(2e3).nullable(),
+  /** The structured failure mode (6.4). Graphs stored before it have no such key: read it as null. */
+  failurePolicy: failurePolicySchema.nullish(),
   /** The `dependsOn` procedure ref. */
   procedure: external_exports.string().max(63).nullable(),
   description: external_exports.string().max(2e3).nullable(),
