@@ -35,7 +35,7 @@ A repo's run book is its `runbook.yaml` and the procedure markdown it points at
    deploy.yaml's `name` and `dependencies.services` / `datastores`, which the
    service merges with `dependsOn` and the Kafka topics into the declared
    dependency graph. It is left out without a deploy.yaml; an entry that is not
-   a slug becomes a `dependency graph` warning annotation. Since v1.23.0
+   a slug becomes a `dependency graph` warning annotation. Since v1.24.0
    (runbooks-0 6.3) the warnings the service answers with are annotated too,
    except those lint already reported. They are the dependency drift a PR's
    lint cannot see: `dependency-unseen` and `dependency-undeclared` compare
