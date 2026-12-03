@@ -140,7 +140,7 @@ dependsOn:
   - { target: docs, kind: service, criticality: optional, failurePolicy: { behaviour: circuit-breaker, userImpact: No docs., breaker: { failureThreshold: 5, resetTimeoutMs: 30000 } } }
   - { target: auth, kind: service, criticality: critical, failureMode: Logins fail. }
 YAML
-(cd "$WORK/policy" && run "${PUSH[@]}" RUNBOOK_VERSION=5.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
+(cd "$WORK/policy" && run "${PUSH[@]}" RUNBOOK_VERSION=6.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
   && [ "$(last '.dependsOn[0].failurePolicy.breaker | [.failureThreshold, .resetTimeoutMs] | join(",")')" = "5,30000" ] \
   && grep -qF 'title=critical-dependency-has-failure-policy::dependsOn.1.failurePolicy: critical dependency "auth" has no failurePolicy' "$WORK/stdout" \
   && pass "failure policy: sent with the manifest; a critical edge without one is a warning" || fail "failure policy"
