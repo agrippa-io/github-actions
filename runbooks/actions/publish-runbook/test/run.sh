@@ -132,6 +132,24 @@ run "${PUSH[@]}" RUNBOOK_VERSION=4.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=go
   && pass "deploy: sent with the body; a non-slug entry is a dependency graph warning" || fail "deploy"
 rm -f deploy.yaml
 
+# Failure policies (runbooks-0 6.4): sent with the manifest; a behaviour
+# without its settings is a lint error, a critical edge without one a warning.
+cp -R "$WORK/repo" "$WORK/policy"
+cat >> "$WORK/policy/runbook.yaml" <<'YAML'
+dependsOn:
+  - { target: docs, kind: service, criticality: optional, failurePolicy: { behaviour: circuit-breaker, userImpact: No docs., breaker: { failureThreshold: 5, resetTimeoutMs: 30000 } } }
+  - { target: auth, kind: service, criticality: critical, failureMode: Logins fail. }
+YAML
+(cd "$WORK/policy" && run "${PUSH[@]}" RUNBOOK_VERSION=5.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \
+  && [ "$(last '.dependsOn[0].failurePolicy.breaker | [.failureThreshold, .resetTimeoutMs] | join(",")')" = "5,30000" ] \
+  && grep -qF 'title=critical-dependency-has-failure-policy::dependsOn.1.failurePolicy: critical dependency "auth" has no failurePolicy' "$WORK/stdout" \
+  && pass "failure policy: sent with the manifest; a critical edge without one is a warning" || fail "failure policy"
+sed -i.bak 's/, breaker: { failureThreshold: 5, resetTimeoutMs: 30000 }//' "$WORK/policy/runbook.yaml"
+if (cd "$WORK/policy" && run "${PUSH[@]}" RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token); then fail "incomplete failure policy should fail"; else
+  grep -qF 'title=failure-policy-complete::dependsOn.0.failurePolicy.breaker: dependency "docs" has behaviour "circuit-breaker" but no breaker' "$WORK/stdout" \
+    && pass "failure policy: circuit-breaker without breaker settings fails" || fail "incomplete failure policy"
+fi
+
 # --- server answers -------------------------------------------------------
 cp -R "$WORK/repo" "$WORK/drift" && echo "SERVER_DRIFT" >> "$WORK/drift/docs/runbooks/down.md"
 (cd "$WORK/drift" && run "${PUSH[@]}" RUNBOOK_VERSION=5.0.0 RUNBOOKS_API_URL="$API" RUNBOOKS_TOKEN=good-token) && [ "$(output outcome)" = created ] \

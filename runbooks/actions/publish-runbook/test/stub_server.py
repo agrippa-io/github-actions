@@ -38,6 +38,7 @@ class Handler(BaseHTTPRequestHandler):
                 'keys': sorted(body),
                 'body': {k: v for k, v in body.items() if k not in ('manifest', 'bundle')},
                 'manifestKey': body['manifest'].get('key'),
+                'dependsOn': body['manifest'].get('dependsOn', []),
                 'bundle': sorted(body['bundle']),
             }) + '\n')
         if self.headers.get('Authorization') not in ('Bearer good-token', 'Bearer fetched-token'):

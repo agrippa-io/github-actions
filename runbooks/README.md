@@ -77,6 +77,13 @@ payload or decision goto with file and line. Older tags read `{#id .type}` as
 plain text: the file still lints, but its steps are not typed and keep the
 `<section>-<n>` id.
 
+Since v1.23.0 (runbooks-0 6.4) a `dependsOn` entry may carry a `failurePolicy`:
+`behaviour`, `userImpact`, `timeoutMs`, `retry`, `breaker` and `fallback`. A
+`retry`, `circuit-breaker` or `degraded` behaviour without its `retry`,
+`breaker` or `fallback` is a `failure-policy-complete` error. A `critical`
+dependency without a policy is a `critical-dependency-has-failure-policy`
+warning. Older tags reject the field as a schema error.
+
 ### Wire a repo
 
 ```yaml
