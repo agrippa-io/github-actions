@@ -207,7 +207,11 @@ up() {
   # --- node-auth-service ---
   local auth_env=(
     NODE_ENV=development PORT="$AUTH_PORT" LOG_LEVEL=warn
-    DATABASE_URL="$pg/auth" REDIS_URL="redis://localhost:$REDIS_PORT"
+    DATABASE_URL="$pg/auth"
+    # Auth reads a Redis per role since redis-platform-0 3.4 (no REDIS_URL
+    # fallback); REDIS_URL stays for auth checkouts that predate it.
+    REDIS_STATE_URL="redis://localhost:$REDIS_PORT/0" REDIS_CACHE_URL="redis://localhost:$REDIS_PORT/1"
+    REDIS_URL="redis://localhost:$REDIS_PORT"
     MONGO_URL="mongodb://localhost:$MONGO_PORT/auth-pii" KAFKA_BROKERS=localhost:1
     SESSION_SECRET=contract-session-secret-not-for-prod OIDC_ISSUER="$ISSUER" OIDC_AUDIENCE="$AUDIENCE"
     RATE_LIMIT_MAX=100000 OTEL_EXPORTER_OTLP_ENDPOINT=
