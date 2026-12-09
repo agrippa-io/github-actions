@@ -112,7 +112,8 @@ dev_token() {
 publish_spec() {
   # $1 = source key, $2 = display name, $3 = spec file, $4 = token,
   # $5 = format (openapi: the spec's info.version; graphql: an SDL file, the
-  # version of the package.json next to it, POSTed to /graphql)
+  # version of the package.json next to it, POSTed to /graphql, plus the
+  # document fields of <sdl>.json when it exists, as publish-docs sends them)
   local key="$1" name="$2" spec="$3" token="$4" format="${5:-openapi}" version body code
   if [ "$format" = graphql ]; then
     version=$(node -e 'process.stdout.write(String(require(process.argv[1]).version))' "$(dirname "$spec")/../package.json")
@@ -123,8 +124,9 @@ publish_spec() {
   node -e '
     const fs = require("fs")
     const [spec, name, space, format, out] = process.argv.slice(1)
+    const extra = format === "graphql" && fs.existsSync(spec + ".json") ? JSON.parse(fs.readFileSync(spec + ".json", "utf8")) : {}
     const document = format === "graphql"
-      ? { sdl: fs.readFileSync(spec, "utf8"), endpoint: "/graphql" }
+      ? { ...extra, sdl: fs.readFileSync(spec, "utf8"), endpoint: "/graphql" }
       : JSON.parse(fs.readFileSync(spec, "utf8"))
     fs.writeFileSync(out, JSON.stringify({ kind: "service", name, docSpaceKey: space, format, document }))
   ' "$spec" "$name" "$DOC_SPACE" "$format" "$body"

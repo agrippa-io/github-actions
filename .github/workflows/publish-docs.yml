@@ -47,6 +47,11 @@ on:
         required: false
         type: string
         default: ''
+      graphql-document:
+        description: 'JSON object of extra GraphQL document fields (info, components.securitySchemes, security). Default: <graphql>.json next to the SDL when it exists; none sends none.'
+        required: false
+        type: string
+        default: ''
       events:
         description: 'Event manifest; default docs/events.json when it exists, "none" for none.'
         required: false
@@ -149,7 +154,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - if: ${{ inputs.install }}
-        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.13.0
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.28.0
         with:
           npm-scope: ${{ inputs.npm-scope }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -196,7 +201,7 @@ jobs:
           echo "dry-run=$dry" >> "$GITHUB_OUTPUT"
 
       - id: publish
-        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.13.0
+        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.28.0
         with:
           api-url: ${{ steps.resolve.outputs.api-url }}
           token: ${{ secrets.docs-token }}
@@ -212,6 +217,7 @@ jobs:
           format: ${{ inputs.format }}
           graphql: ${{ inputs.graphql }}
           graphql-endpoint: ${{ inputs.graphql-endpoint }}
+          graphql-document: ${{ inputs.graphql-document }}
           events: ${{ inputs.events }}
           recipes: ${{ inputs.recipes }}
           working-directory: ${{ inputs.working-directory }}

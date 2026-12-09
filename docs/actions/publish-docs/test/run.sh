@@ -112,6 +112,30 @@ if run_args DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 -- --graphql empty.graphql;
 if run DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 DOCS_FORMAT=graphql; then fail "graphql with no schema should fail"; else grep -q "needs graphql" "$WORK/stderr" && pass "format graphql without a schema" || fail "no schema message"; fi
 if run DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 DOCS_FORMAT=asyncapi DOCS_GRAPHQL=schema.graphql; then fail "asyncapi+graphql should fail"; else grep -q "does not take a GraphQL schema" "$WORK/stderr" && pass "another format with a GraphQL schema refused" || fail "format clash message"; fi
 if run_args DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 -- --graphql schema.graphql --graphql-endpoint graphql; then fail "relative endpoint should fail"; else grep -q "must be a path" "$WORK/stderr" && pass "graphql-endpoint must start with /" || fail "endpoint message"; fi
+# GraphQL document fields (followups-3 docs-platform-0-85): <graphql>.json by
+# convention, an explicit file, or none; merged into the document.
+echo '{"info":{"title":"Demo GraphQL"},"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}}},"security":[{"bearerAuth":[]},{}]}' > schema.graphql.json
+run_args DOCS_TOKEN=good-token DOCS_SOURCE_KEY=gql-doc DOCS_VERSION=1.0.0 -- --graphql schema.graphql --graphql-endpoint /graphql \
+  && [ "$(last '.doc.keys | join(",")')" = "components,endpoint,info,sdl,security" ] \
+  && [ "$(last '.doc.security | tojson')" = '[{"bearerAuth":[]},{}]' ] && [ "$(last .doc.endpoint)" = /graphql ] \
+  && [ "$(last .body.name)" = "Demo GraphQL" ] && grep -q "document fields from schema.graphql.json" "$WORK/stdout" \
+  && pass "schema.graphql.json next to the SDL: merged by default, name from info.title" || fail "default graphql document"
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=gql-doc-none DOCS_VERSION=1.0.0 DOCS_GRAPHQL=schema.graphql DOCS_GRAPHQL_DOCUMENT=none \
+  && [ "$(last '.doc.keys | join(",")')" = sdl ] && pass "graphql-document none: SDL only" || fail "graphql document none"
+echo '{"security":[{}]}' > gql-extra.json
+run_args DOCS_TOKEN=good-token DOCS_SOURCE_KEY=gql-doc-flag DOCS_VERSION=1.0.0 -- --graphql schema.graphql --graphql-document gql-extra.json \
+  && [ "$(last '.doc.keys | join(",")')" = "sdl,security" ] && [ "$(last '.doc.security | tojson')" = '[{}]' ] \
+  && pass "--graphql-document overrides the sibling file" || fail "--graphql-document flag"
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=gql-doc-url DOCS_VERSION=1.0.0 DOCS_GRAPHQL_URL="http://127.0.0.1:$PORT/graphql" DOCS_GRAPHQL_DOCUMENT=gql-extra.json \
+  && [ "$(last '.doc.keys | join(",")')" = "__schema,endpoint,security" ] && pass "graphql-document with graphql-url" || fail "graphql document + url"
+if run_args DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 -- --graphql-document gql-extra.json; then fail "document without graphql should fail"; else grep -q "needs graphql or graphql-url" "$WORK/stderr" && pass "graphql-document without a GraphQL schema refused" || fail "document without graphql message"; fi
+if run_args DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 -- --graphql schema.graphql --graphql-document missing.json; then fail "missing document should fail"; else grep -q "document fields not found" "$WORK/stderr" && pass "missing graphql-document file" || fail "missing document message"; fi
+for bad in '[]' 'not json' '{"sdl":"type Query { a: Int }"}' '{"endpoint":"/x"}' '{"__schema":{}}'; do
+  echo "$bad" > bad-doc.json
+  if run_args DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 -- --graphql schema.graphql --graphql-document bad-doc.json; then fail "bad document $bad should fail"; else grep -q "GraphQL document fields must" "$WORK/stderr" && pass "bad graphql-document refused: $bad" || fail "bad document message: $bad"; fi
+done
+rm -f schema.graphql.json gql-extra.json bad-doc.json
+
 if run_args DOCS_TOKEN=good-token -- --graphql; then fail "flag with no value should fail"; else grep -q "needs a value" "$WORK/stderr" && pass "--graphql with no value" || fail "no value message"; fi
 if run_args DOCS_TOKEN=good-token -- --bogus; then fail "unknown flag should fail"; else grep -q "unknown argument" "$WORK/stderr" && pass "unknown flag" || fail "unknown flag message"; fi
 

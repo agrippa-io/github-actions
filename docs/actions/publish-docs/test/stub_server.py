@@ -17,6 +17,10 @@ def summary(document):
         out['endpoint'] = document['endpoint']
     if isinstance(document.get('sdl'), str):
         out['sdlHead'] = document['sdl'].splitlines()[0]
+    if 'security' in document:
+        out['security'] = document['security']
+    if isinstance(document.get('info'), dict):
+        out['title'] = document['info'].get('title')
     if isinstance(document.get('__schema'), dict):
         out['queryType'] = (document['__schema'].get('queryType') or {}).get('name')
     return out

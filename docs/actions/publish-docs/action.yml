@@ -72,6 +72,10 @@ inputs:
     description: 'Path the GraphQL operations are POSTed to, e.g. /docs/v1/graphql. Defaults to the graphql-url path, else the docs service default /graphql.'
     required: false
     default: ''
+  graphql-document:
+    description: 'JSON object of extra top-level GraphQL document fields (info, components.securitySchemes, security), relative to working-directory. Defaults to <graphql>.json next to the SDL file when it exists; "none" sends none.'
+    required: false
+    default: ''
   events:
     description: 'Event manifest (topics the service produces and consumes), relative to working-directory. Defaults to docs/events.json when it exists; "none" sends no manifest.'
     required: false
@@ -123,6 +127,7 @@ runs:
         DOCS_GRAPHQL: ${{ inputs.graphql }}
         DOCS_GRAPHQL_URL: ${{ inputs.graphql-url }}
         DOCS_GRAPHQL_ENDPOINT: ${{ inputs.graphql-endpoint }}
+        DOCS_GRAPHQL_DOCUMENT: ${{ inputs.graphql-document }}
         DOCS_EVENTS: ${{ inputs.events }}
         DOCS_RECIPES: ${{ inputs.recipes }}
         DOCS_DRY_RUN: ${{ inputs.dry-run }}

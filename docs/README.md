@@ -40,6 +40,7 @@ no-op (200, success), different content under the same version fails (409).
 | `graphql` | | GraphQL SDL file, e.g. `schema.graphql`: publishes it instead of `spec-path` |
 | `graphql-url` | | GraphQL endpoint to introspect instead, **local environment only** |
 | `graphql-endpoint` | `graphql-url` path, else `/graphql` | path the operations are POSTed to |
+| `graphql-document` | `<graphql>.json` when it exists | JSON object of extra document fields (`info`, `components.securitySchemes`, `security`) merged in; `none` sends none |
 | `events` | `docs/events.json` when it exists | the service's event manifest (topics it produces / consumes); `none` sends none |
 | `recipes` | `docs/recipes` when it has `*.md` | directory of repo-authored recipes, sent as `recipes`; `none` sends none |
 | `working-directory` | `.` | where `package.json` and the spec live |
@@ -113,6 +114,25 @@ to the source key (SDL has no title), and the version comes from
           graphql-endpoint: /docs/v1/graphql
 ```
 
+SDL can't say who may call the API or what it is called, so a JSON object of
+extra top-level document fields can ride along (followups-3
+docs-platform-0-85): `graphql-document`, by default `<graphql>.json` next to
+the SDL file (e.g. `docs/schema.graphql.json`). Its fields are merged into the
+document; `sdl`, `__schema` and `endpoint` are refused (they come from the
+other inputs). The docs service reads `info` (title, description: `name`
+defaults to `info.title`), `components.securitySchemes` and the top-level
+`security`, which the SDK client model turns into its auth (e.g.
+`[{ "bearerAuth": [] }, {}]`: an optional bearer token). `none` sends the SDL
+alone.
+
+```json
+{
+  "info": { "title": "Agrippa Docs GraphQL API" },
+  "components": { "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer" } } },
+  "security": [{ "bearerAuth": [] }, {}]
+}
+```
+
 `graphql-url` introspects a running server instead (the standard
 graphql-js introspection query in `publish-docs/introspection.graphql`) and
 publishes `{ __schema, endpoint }`, the endpoint defaulting to the URL's path.
@@ -127,7 +147,8 @@ against the local stack:
 
 ```bash
 DOCS_API_URL=http://localhost:4370/v1 DOCS_TOKEN=… \
-  docs/actions/publish-docs/publish.sh --graphql schema.graphql [--graphql-endpoint /graphql] [--dry-run]
+  docs/actions/publish-docs/publish.sh --graphql schema.graphql [--graphql-endpoint /graphql] \
+    [--graphql-document schema.graphql.json] [--dry-run]
 DOCS_API_URL=… DOCS_TOKEN=… publish.sh --graphql-url http://localhost:4370/v1/graphql
 ```
 
@@ -183,7 +204,7 @@ once and starts publishing when the docs host exists:
 and otherwise builds the document and validates the request without sending
 it, with a notice in the run. `true` always dry-runs; `false` fails when there
 is no URL. All of the action's inputs (`kind`, `format`, `spec-path`,
-`graphql`, `graphql-endpoint`, `events`, `recipes`, `source-key`, `name`,
+`graphql`, `graphql-endpoint`, `graphql-document`, `events`, `recipes`, `source-key`, `name`,
 `version`, `doc-space-key` (default `platform`), `working-directory`) pass
 through, plus `install` (default `true`), `build-command`, `npm-scope`,
 `node-version-file` and `package-manager`. Outputs: `outcome`, `version`.
@@ -204,7 +225,9 @@ stack the SDK repos' **contract suites** run against (docs-platform-0 15.6):
 `node-auth-service`, `node-service-authz` and `node-service-docs`, checked out
 and run from source next to throwaway Postgres, Redis, Mongo and OpenFGA
 containers. It then publishes the auth and authz specs and docs' own GraphQL
-schema (`docs/schema.graphql`, D3) to docs (as their CI does on merge, D1) and
+schema (`docs/schema.graphql`, D3, with the document fields of
+`docs/schema.graphql.json` when it exists, as `publish-docs` sends them) to docs
+(as their CI does on merge, D1) and
 waits for ingestion, and seeds a fixture: a platform
 admin (`system.admin`) who owns one organization. Everything is `localhost`;
 no cloud host is ever touched.
