@@ -16,6 +16,11 @@
 #   DOCS_GRAPHQL_URL  a GraphQL endpoint to introspect, local env only (D1)
 #   DOCS_GRAPHQL_ENDPOINT  path the operations are POSTed to (default: the
 #                     introspected URL's path, else the docs service's /graphql)
+#   DOCS_GRAPHQL_DOCUMENT  a JSON object of extra top-level document fields
+#                     (info, components.securitySchemes, security) merged into
+#                     the GraphQL document (followups-3 docs-platform-0-85).
+#                     Default: <graphql>.json next to the SDL file when it
+#                     exists; `none` sends none
 #   DOCS_EVENTS       the event manifest (docs-platform-0 16.3): topics the
 #                     service produces / consumes. Default: docs/events.json
 #                     when it exists; `none` sends no manifest
@@ -27,7 +32,8 @@
 #   DOCS_DRY_RUN      true → print the request, send nothing
 # The same GraphQL settings and dry run also come as flags, for local use:
 #   publish.sh --graphql schema.graphql | --graphql-url http://localhost:4370/v1/graphql
-#              [--graphql-endpoint /graphql] [--events docs/events.json]
+#              [--graphql-endpoint /graphql] [--graphql-document schema.graphql.json]
+#              [--events docs/events.json]
 #              [--recipes docs/recipes] [--dry-run]
 # Writes `outcome`, `version`, `status` to $GITHUB_OUTPUT when set.
 set -euo pipefail
@@ -39,12 +45,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --graphql|--graphql-url|--graphql-endpoint|--events|--recipes)
+    --graphql|--graphql-url|--graphql-endpoint|--graphql-document|--events|--recipes)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --graphql) DOCS_GRAPHQL="$2" ;;
         --graphql-url) DOCS_GRAPHQL_URL="$2" ;;
         --graphql-endpoint) DOCS_GRAPHQL_ENDPOINT="$2" ;;
+        --graphql-document) DOCS_GRAPHQL_DOCUMENT="$2" ;;
         --events) DOCS_EVENTS="$2" ;;
         --recipes) DOCS_RECIPES="$2" ;;
       esac
@@ -54,6 +61,7 @@ while [ $# -gt 0 ]; do
     --graphql=*) DOCS_GRAPHQL="${1#*=}"; shift ;;
     --graphql-url=*) DOCS_GRAPHQL_URL="${1#*=}"; shift ;;
     --graphql-endpoint=*) DOCS_GRAPHQL_ENDPOINT="${1#*=}"; shift ;;
+    --graphql-document=*) DOCS_GRAPHQL_DOCUMENT="${1#*=}"; shift ;;
     --dry-run) DOCS_DRY_RUN=true; shift ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -68,6 +76,7 @@ REF="${DOCS_REF_NAME:-${GITHUB_REF_NAME:-}}"
 GQL_FILE="${DOCS_GRAPHQL:-}"
 GQL_URL="${DOCS_GRAPHQL_URL:-}"
 GQL_ENDPOINT="${DOCS_GRAPHQL_ENDPOINT:-}"
+GQL_DOC="${DOCS_GRAPHQL_DOCUMENT:-}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -139,6 +148,23 @@ elif [ -n "$GQL_URL" ]; then
     '{ __schema: .data.__schema } + (if $endpoint != "" then { endpoint: $endpoint } else {} end)' \
     "$TMP/introspection.json" > "$SPEC"
   echo "publish-docs: introspected $GQL_URL"
+fi
+
+# Extra GraphQL document fields (followups-3 docs-platform-0-85): what an SDL
+# file cannot say (info, components.securitySchemes, security), so the SDKs
+# generated from the published model get the API's title and auth. Explicit
+# path, `none`, or the <graphql>.json sibling of the SDL file.
+if [ -z "$GQL_DOC" ] && [ -n "$GQL_FILE" ] && [ -f "$GQL_FILE.json" ]; then GQL_DOC="$GQL_FILE.json"; fi
+[ "$GQL_DOC" = none ] && GQL_DOC=""
+if [ -n "$GQL_DOC" ]; then
+  [ "$FORMAT" = graphql ] || die "graphql-document needs graphql or graphql-url"
+  [ -f "$GQL_DOC" ] || die "GraphQL document fields not found: $GQL_DOC"
+  jq -e 'type == "object"' "$GQL_DOC" > /dev/null 2>&1 || die "GraphQL document fields must be a JSON object: $GQL_DOC"
+  jq -e '(keys - ["sdl", "__schema", "endpoint"]) == keys' "$GQL_DOC" > /dev/null \
+    || die "GraphQL document fields must not set sdl, __schema or endpoint (use graphql / graphql-url / graphql-endpoint): $GQL_DOC"
+  jq -s '.[1] + .[0]' "$SPEC" "$GQL_DOC" > "$TMP/graphql-merged.json"
+  mv "$TMP/graphql-merged.json" "$SPEC"
+  echo "publish-docs: GraphQL document fields from $GQL_DOC ($(jq -r 'keys | join(", ")' "$GQL_DOC"))"
 fi
 
 # Event manifest (docs-platform-0 16.3): explicit path, `none`, or the
