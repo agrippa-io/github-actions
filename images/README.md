@@ -63,6 +63,7 @@ before anything deploys it:
   "result": "success",
   "imageDigest": "sha256:…",
   "migrationClass": "additive",
+  "contractsVersion": "1.5.0",
   "startedAt": "2026-12-12T09:33:50Z",
   "completedAt": "2026-12-12T09:41:12Z"
 }
@@ -76,6 +77,14 @@ before anything deploys it:
   computed from `migrations-dir` ([below](#migration-class)). It is null when
   the build carries no migration. An input value outside the three classes
   fails the job at its first step.
+- `contractsVersion` (release-hub-1 3.3) is the `@agrippa-io/platform-contracts`
+  version the package-lock resolves: `package-lock.json` in `context`, else at
+  the repository root (`packages["node_modules/@agrippa-io/platform-contracts"]`,
+  or the v1 `dependencies` entry). It is null when the repository does not use
+  the package, has no lockfile, or the version is not semver (a `file:` link: a
+  warning). node-service-ops stores it on the build, and the release hub's
+  `contract.events` preflight check fails a release whose producer and consumer
+  of one topic resolve different majors.
 - **No stored secret.** The step asks GitHub for an OIDC token with the
   audience `ops-audience` (default `node-service-ops`; the job already has
   `id-token: write`) and posts it as `Authorization: Bearer …` to
@@ -205,6 +214,7 @@ for it in `extra-tags`.
 | `mirror-ref` | `<ecr-prefix>/<name>@<digest>` (empty without a mirror or push) |
 | `migration-class` | The input, else the class computed from `migrations-dir`; empty = no migration |
 | `migrations-report` | The classifier's JSON report; empty unless it ran |
+| `contracts-version` | The resolved `@agrippa-io/platform-contracts` version; empty when not used |
 | `ops-event` | The `ops.build.completed` body (JSON; empty without push) |
 | `ops-posted` | `yes`, `no` (warning) or `skipped` (no `ops-url`); empty without push |
 
