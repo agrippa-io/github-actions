@@ -6,7 +6,7 @@ The reusable workflow lives at
 
 | Reusable workflow | Purpose |
 | ----------------- | ------- |
-| [`image-build.yml`](#image-buildyml) | Multi-arch build, Trivy scan, push to GHCR by digest, cosign keyless signature, `image-built` dispatch to GitOps |
+| [`image-build.yml`](#image-buildyml) | Multi-arch build, Trivy scan, push to GHCR by digest, cosign keyless signature, `image-built` dispatch to GitOps, `ops.build.completed` to node-service-ops |
 
 The older ECR workflows (`docker-publish-ecr.yml`, `docker-only-release.yml`)
 are documented in [`../aws/README.md`](../aws/README.md). New images use
@@ -44,7 +44,54 @@ What one run does:
    `deploy/envs/e2e/images.yaml` by pull request. Without a token it logs a
    notice and succeeds, so the workflow works before the token exists.
 
+5. **Build event.** Posts `ops.build.completed` to node-service-ops (see
+   [below](#build-event-opsbuildcompleted)), even when an earlier step failed
+   or the run was cancelled.
+
 With `push: false` (pull requests) only step 1 runs.
+
+### Build event (`ops.build.completed`)
+
+ops-signals-1 step 2.3 (decision D3). Every pushing run ends by telling
+node-service-ops what it built, so the change ledger knows a digest exists
+before anything deploys it:
+
+```json
+{
+  "repo": "agrippa-io/ops-demo",
+  "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+  "result": "success",
+  "imageDigest": "sha256:…",
+  "migrationClass": "additive",
+  "startedAt": "2026-12-12T09:33:50Z",
+  "completedAt": "2026-12-12T09:41:12Z"
+}
+```
+
+- `result` is this job's own status (`success`, `failure` or `cancelled`): the
+  step runs with `if: always()`, so failed and cancelled builds are recorded
+  too. `imageDigest` is null when nothing was pushed.
+- `migrationClass` is the `migration-class` input (`additive`,
+  `expand-contract`, `destructive`), null when empty. Any other value fails the
+  job at its first step.
+- **No stored secret.** The step asks GitHub for an OIDC token with the
+  audience `ops-audience` (default `node-service-ops`; the job already has
+  `id-token: write`) and posts it as `Authorization: Bearer …` to
+  `<ops-url>/hooks/build`. The service verifies it against GitHub's keys and
+  trusts the token, not the body, for the repository, commit and run: the
+  `repository` claim must be on its `OPS_BUILD_REPOSITORIES` allow-list
+  (default `agrippa-io/*`; anything else is refused with 403), and the token's
+  `job_workflow_ref` must be this workflow. See node-service-ops
+  `src/routes/hooks/build`.
+- **Where to.** `ops-url`, else the org variable `AGRIPPA_OPS_URL` (e.g.
+  `https://e2e.api.agrippa.io/ops/v1`). With neither, the body is only logged
+  (`::notice::`); `ops-url: none` turns posting off for one caller.
+- **Never fails the build.** Transient failures (5xx, 429, timeouts) are
+  retried three times; after that, or on a 4xx, the step logs a warning and the
+  job's result is unchanged. A repeated post of the same run attempt is
+  recorded once.
+- Outputs `ops-event` (the body) and `ops-posted` (`yes`, `no` or `skipped`);
+  the job summary shows the latter.
 
 ### ECR mirror (off until AWS is set up)
 
@@ -99,6 +146,9 @@ for it in `extra-tags`.
 | `ecr-mirror` | `vars.AGRIPPA_ECR_MIRROR`, else none | ECR prefix to mirror to; `none` = off |
 | `ecr-region` | `vars.AGRIPPA_ECR_REGION`, else from `ecr-mirror` | AWS region of the mirror |
 | `ecr-role-arn` | `vars.AWS_ECR_ROLE_ARN` | IAM role assumed with GitHub OIDC to push (an ARN, not a secret) |
+| `migration-class` | — | `additive`, `expand-contract` or `destructive` when the build carries a migration |
+| `ops-url` | `vars.AGRIPPA_OPS_URL`, else not posted | node-service-ops base URL for `ops.build.completed`; `none` = off |
+| `ops-audience` | `node-service-ops` | Audience of the OIDC token posted with the build event |
 
 | Secret | Description |
 | ------ | ----------- |
@@ -112,6 +162,8 @@ for it in `extra-tags`.
 | `digest` | `sha256:…` of the image index (empty without push) |
 | `ref` | `<image>@<digest>` (empty without push) |
 | `mirror-ref` | `<ecr-prefix>/<name>@<digest>` (empty without a mirror or push) |
+| `ops-event` | The `ops.build.completed` body (JSON; empty without push) |
+| `ops-posted` | `yes`, `no` (warning) or `skipped` (no `ops-url`); empty without push |
 
 ### Caller
 
