@@ -17,6 +17,12 @@ name: image-build
 #   4. Dispatch `image-built` to agrippa-stack, whose `gitops-bump` workflow
 #      pins the digest in deploy/envs/e2e/images.yaml by pull request. Without
 #      a `dispatch-token` (or a `workload`) this step only logs a notice.
+#   5. Post `ops.build.completed` to node-service-ops (ops-signals-1 2.3): the
+#      repository, commit, digest, this job's result and the migration class,
+#      authenticated by a GitHub OIDC token for the `ops-audience`, so no
+#      secret is stored. Runs even when an earlier step failed or the run was
+#      cancelled. Without `ops-url` (or the org variable AGRIPPA_OPS_URL) it
+#      only logs the payload; a failed post is a warning, never a failed build.
 #
 # Consumers deploy by digest (`outputs.ref`, `<image>@sha256:…`), never by tag.
 # The tag (default `sha-<7>`) is there for people reading the registry.
@@ -163,6 +169,21 @@ on:
         required: false
         type: string
         default: ''
+      migration-class:
+        description: 'The migration class of this build when it carries a database migration: `additive`, `expand-contract` or `destructive`. Empty: no migration.'
+        required: false
+        type: string
+        default: ''
+      ops-url:
+        description: 'node-service-ops base URL the build event is posted to (`<ops-url>/hooks/build`, e.g. `https://e2e.api.agrippa.io/ops/v1`). Empty: the org variable AGRIPPA_OPS_URL, else not posted. `none`: not posted, whatever the variable says.'
+        required: false
+        type: string
+        default: ''
+      ops-audience:
+        description: Audience of the GitHub OIDC token posted with the build event (node-service-ops OPS_BUILD_OIDC_AUDIENCE).
+        required: false
+        type: string
+        default: node-service-ops
     secrets:
       buildkit-secret-value:
         description: 'Value of the BuildKit secret (typically an npm token). Required when `buildkit-secret-name` is set.'
@@ -186,6 +207,12 @@ on:
       mirror-ref:
         description: 'The same digest in the ECR mirror (`<ecr-prefix>/<name>@sha256:…`). Empty without a mirror or when `push` is false.'
         value: ${{ jobs.build.outputs.mirror-ref }}
+      ops-event:
+        description: 'The ops.build.completed body built for node-service-ops (JSON). Empty when `push` is false.'
+        value: ${{ jobs.build.outputs.ops-event }}
+      ops-posted:
+        description: '`yes` (recorded), `no` (the post failed: a warning), `skipped` (no ops-url); empty when `push` is false.'
+        value: ${{ jobs.build.outputs.ops-posted }}
 
 jobs:
   build:
@@ -201,7 +228,13 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
       ref: ${{ steps.push.outputs.digest && format('{0}@{1}', steps.meta.outputs.image, steps.push.outputs.digest) || '' }}
       mirror-ref: ${{ steps.push.outputs.digest && steps.meta.outputs.mirror-image && format('{0}@{1}', steps.meta.outputs.mirror-image, steps.push.outputs.digest) || '' }}
+      ops-event: ${{ steps.ops.outputs.payload }}
+      ops-posted: ${{ steps.ops.outputs.posted }}
     steps:
+      - name: Start time
+        id: started
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
 
       - name: Image name and tags
@@ -215,8 +248,13 @@ jobs:
           ECR_MIRROR: ${{ inputs.ecr-mirror || vars.AGRIPPA_ECR_MIRROR }}
           ECR_REGION: ${{ inputs.ecr-region || vars.AGRIPPA_ECR_REGION }}
           ECR_ROLE_ARN: ${{ inputs.ecr-role-arn || vars.AWS_ECR_ROLE_ARN }}
+          MIGRATION_CLASS: ${{ inputs.migration-class }}
         run: |
           set -euo pipefail
+          case "$MIGRATION_CLASS" in
+            ''|additive|expand-contract|destructive) ;;
+            *) echo "::error::migration-class must be additive, expand-contract, destructive or empty, got '$MIGRATION_CLASS'"; exit 1 ;;
+          esac
           # Registries want lowercase repository names; GitHub owners may not be.
           image="$(printf '%s/%s/%s' "$REGISTRY" "$OWNER" "$NAME" | tr '[:upper:]' '[:lower:]')"
           tag="${TAG:-sha-${GITHUB_SHA::7}}"
@@ -387,6 +425,60 @@ jobs:
             -f "client_payload[source]=$SOURCE"
           echo "Dispatched $EVENT to $REPO: $WORKLOAD $DIGEST ($TAG)"
 
+      # 5. Tell node-service-ops the build finished (ops.build.completed). Runs
+      #    whatever happened above, so a failed or cancelled build is recorded
+      #    too; pull requests (push false) are not builds to record.
+      - name: Post ops.build.completed
+        id: ops
+        if: always() && inputs.push
+        continue-on-error: true
+        env:
+          OPS_URL: ${{ inputs.ops-url || vars.AGRIPPA_OPS_URL }}
+          AUDIENCE: ${{ inputs.ops-audience }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          RESULT: ${{ job.status }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          MIGRATION_CLASS: ${{ inputs.migration-class }}
+          STARTED_AT: ${{ steps.started.outputs.at }}
+        run: |
+          set -euo pipefail
+          [ "$OPS_URL" != none ] || OPS_URL=""
+          payload="$(jq -cn \
+            --arg repo "$REPO" --arg commit "$COMMIT" --arg result "$RESULT" \
+            --arg digest "$DIGEST" --arg migrationClass "$MIGRATION_CLASS" \
+            --arg startedAt "$STARTED_AT" --arg completedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{repo: $repo, commit: $commit, result: $result,
+              imageDigest: (if $digest == "" then null else $digest end),
+              migrationClass: (if $migrationClass == "" then null else $migrationClass end),
+              startedAt: $startedAt, completedAt: $completedAt}')"
+          echo "ops.build.completed: $payload"
+          echo "payload=$payload" >> "$GITHUB_OUTPUT"
+          if [ -z "$OPS_URL" ]; then
+            echo "::notice::No ops-url / AGRIPPA_OPS_URL: ops.build.completed not posted."
+            echo "posted=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A GitHub OIDC token for node-service-ops: it names this repository,
+          # commit and run, and this reusable workflow (job_workflow_ref).
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r .value)"
+          echo "::add-mask::$token"
+          # Transient failures (5xx, 429, timeouts) are retried; a repeat of
+          # the same run attempt is recorded once (duplicate: true).
+          code="$(curl -sS -o ops-response.json -w '%{http_code}' --retry 3 --retry-delay 2 --max-time 20 \
+            -X POST "${OPS_URL%/}/hooks/build" \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data "$payload")" || code=000
+          if [ "$code" = 202 ]; then
+            echo "Posted ops.build.completed to $OPS_URL: $(cat ops-response.json)"
+            echo "posted=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ops.build.completed not recorded by $OPS_URL (HTTP $code): $(head -c 500 ops-response.json 2>/dev/null)"
+            echo "posted=no" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f ops-response.json
+
       - name: Summary
         if: always()
         env:
@@ -395,6 +487,7 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
           MIRROR: ${{ steps.meta.outputs.mirror-image }}
           PUSHED: ${{ inputs.push }}
+          OPS_POSTED: ${{ steps.ops.outputs.posted }}
         run: |
           {
             echo "### Image"
@@ -410,4 +503,5 @@ jobs:
             else
               echo "| pushed | no (build and scan only) |"
             fi
+            if [ -n "$OPS_POSTED" ]; then echo "| ops.build.completed | $OPS_POSTED |"; fi
           } >> "$GITHUB_STEP_SUMMARY"

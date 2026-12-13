@@ -1,8 +1,10 @@
 name: image-build-selftest
 
 # Exercises the reusable image-build workflow end to end on every change to it:
-# multi-arch build, Trivy scan, push to GHCR, cosign keyless sign + verify, and
-# the dispatch step's no-token path. Then checks the pushed index from outside.
+# multi-arch build, Trivy scan, push to GHCR, cosign keyless sign + verify, the
+# dispatch step's no-token path, and the ops.build.completed body (posted when
+# the org variable AGRIPPA_OPS_URL is set, logged otherwise). Then checks the
+# pushed index from outside.
 #
 # Pushes ghcr.io/agrippa-io/github-actions-image-build-selftest:pr-<n> /
 # sha-<7>. Pull requests from forks only build and scan (no packages / OIDC
@@ -43,6 +45,8 @@ jobs:
       # No ECR mirror here, even once the org variable AGRIPPA_ECR_MIRROR is set
       # (there is no ECR repository for the selftest image).
       ecr-mirror: none
+      # A migration class, so the ops.build.completed body carries one.
+      migration-class: additive
 
   check:
     name: check the pushed image
@@ -66,6 +70,10 @@ jobs:
           TAG: ${{ needs.image.outputs.tag }}
           DIGEST: ${{ needs.image.outputs.digest }}
           MIRROR_REF: ${{ needs.image.outputs.mirror-ref }}
+          OPS_EVENT: ${{ needs.image.outputs.ops-event }}
+          OPS_POSTED: ${{ needs.image.outputs.ops-posted }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           echo "ref=$REF"
@@ -82,4 +90,13 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp '^https://github\.com/agrippa-io/github-actions/\.github/workflows/image-build\.yml@' \
             --output text > /dev/null
+          # The ops.build.completed body (ops-signals-1 2.3): this repo, commit
+          # and digest, a success, the migration class passed in.
+          echo "ops event ($OPS_POSTED): $OPS_EVENT"
+          case "$OPS_POSTED" in yes|no|skipped) ;; *) echo "ops-posted is '$OPS_POSTED'"; exit 1 ;; esac
+          jq -e --arg repo "$REPO" --arg commit "$COMMIT" --arg digest "$DIGEST" \
+            '.repo == $repo and .commit == $commit and .result == "success" and .imageDigest == $digest
+             and .migrationClass == "additive" and (.startedAt | test("^[0-9-]+T[0-9:]+Z$"))
+             and .startedAt <= .completedAt' <<< "$OPS_EVENT" > /dev/null \
+            || { echo "unexpected ops.build.completed body"; exit 1; }
           echo "ok: $REF"
