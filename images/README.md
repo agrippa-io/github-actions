@@ -6,7 +6,7 @@ The reusable workflow lives at
 
 | Reusable workflow | Purpose |
 | ----------------- | ------- |
-| [`image-build.yml`](#image-buildyml) | Multi-arch build, Trivy scan, push to GHCR by digest, cosign keyless signature, `image-built` dispatch to GitOps, `ops.build.completed` to node-service-ops |
+| [`image-build.yml`](#image-buildyml) | Multi-arch build, Trivy scan, push to GHCR by digest, cosign keyless signature, `image-built` dispatch to GitOps, migration class, `ops.build.completed` to node-service-ops |
 
 The older ECR workflows (`docker-publish-ecr.yml`, `docker-only-release.yml`)
 are documented in [`../aws/README.md`](../aws/README.md). New images use
@@ -72,8 +72,10 @@ before anything deploys it:
   step runs with `if: always()`, so failed and cancelled builds are recorded
   too. `imageDigest` is null when nothing was pushed.
 - `migrationClass` is the `migration-class` input (`additive`,
-  `expand-contract`, `destructive`), null when empty. Any other value fails the
-  job at its first step.
+  `expand-contract`, `destructive`). Without that input it is the class
+  computed from `migrations-dir` ([below](#migration-class)). It is null when
+  the build carries no migration. An input value outside the three classes
+  fails the job at its first step.
 - **No stored secret.** The step asks GitHub for an OIDC token with the
   audience `ops-audience` (default `node-service-ops`; the job already has
   `id-token: write`) and posts it as `Authorization: Bearer …` to
@@ -92,6 +94,41 @@ before anything deploys it:
   recorded once.
 - Outputs `ops-event` (the body) and `ops-posted` (`yes`, `no` or `skipped`);
   the job summary shows the latter.
+
+### Migration class
+
+release-hub-1 step 3.2 (decision D5, AutoOps A9). When a caller sets
+`migrations-dir` and leaves `migration-class` empty, the workflow classifies
+the Drizzle migrations that the change adds, using `agrippa-migration-class`
+from `@agrippa-io/node-devkit` (`node-devkit-version`, default `^1.4.0`). The
+class goes into `ops.build.completed`, and the release hub refuses a
+`destructive` migration for a staged or canary promotion.
+
+- **Compared with what.** The `migrations-base` input, else the pull request
+  base, else the commit before the push (`github.event.before`), else the
+  parent commit. The base is fetched into the shallow checkout. A first commit
+  is compared with the empty tree. A base that cannot be found falls back to
+  the parent commit, with a warning.
+- **Only when needed.** The classifier is installed only when a `.sql` file
+  under `migrations-dir` changed. Otherwise the class is empty (no migration).
+- **Errs towards destructive.** The classifier counts any statement it does
+  not recognise as destructive, and if it cannot run at all (no npm token, a
+  version that does not exist) the build is `destructive` with a warning. It
+  is never "no migration". The classes and the reasoned override comment
+  (`-- migration-class: <class> <reason>`) are documented in the node-devkit
+  README, under `/migrations`.
+- **Installing it** needs an npm read token for the private `@agrippa-io`
+  scope: the `npm-token` secret, else `buildkit-secret-value`.
+- **Outputs.** `migration-class` and `migrations-report` (JSON: each file, its
+  class, the rule behind every statement that is not additive, any override
+  and its reason). The job summary lists the files.
+
+```yaml
+    with:
+      migrations-dir: drizzle
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}
+```
 
 ### ECR mirror (off until AWS is set up)
 
@@ -146,7 +183,10 @@ for it in `extra-tags`.
 | `ecr-mirror` | `vars.AGRIPPA_ECR_MIRROR`, else none | ECR prefix to mirror to; `none` = off |
 | `ecr-region` | `vars.AGRIPPA_ECR_REGION`, else from `ecr-mirror` | AWS region of the mirror |
 | `ecr-role-arn` | `vars.AWS_ECR_ROLE_ARN` | IAM role assumed with GitHub OIDC to push (an ARN, not a secret) |
-| `migration-class` | — | `additive`, `expand-contract` or `destructive` when the build carries a migration |
+| `migration-class` | — | `additive`, `expand-contract` or `destructive` when the build carries a migration; wins over `migrations-dir` |
+| `migrations-dir` | — | Drizzle migrations folder (e.g. `drizzle`): classify the migrations this change adds ([Migration class](#migration-class)) |
+| `migrations-base` | PR base, else `github.event.before`, else the parent | Git ref the migrations are compared with |
+| `node-devkit-version` | `^1.4.0` | `@agrippa-io/node-devkit` range that classifies |
 | `ops-url` | `vars.AGRIPPA_OPS_URL`, else not posted | node-service-ops base URL for `ops.build.completed`; `none` = off |
 | `ops-audience` | `node-service-ops` | Audience of the OIDC token posted with the build event |
 
@@ -154,6 +194,7 @@ for it in `extra-tags`.
 | ------ | ----------- |
 | `buildkit-secret-value` | Value of the BuildKit secret (typically `NPM_TOKEN`) |
 | `dispatch-token` | Token with contents write on `dispatch-repository`; absent → no dispatch |
+| `npm-token` | npm read token for `@agrippa-io`, to install node-devkit for `migrations-dir`; absent → `buildkit-secret-value` |
 
 | Output | Description |
 | ------ | ----------- |
@@ -162,6 +203,8 @@ for it in `extra-tags`.
 | `digest` | `sha256:…` of the image index (empty without push) |
 | `ref` | `<image>@<digest>` (empty without push) |
 | `mirror-ref` | `<ecr-prefix>/<name>@<digest>` (empty without a mirror or push) |
+| `migration-class` | The input, else the class computed from `migrations-dir`; empty = no migration |
+| `migrations-report` | The classifier's JSON report; empty unless it ran |
 | `ops-event` | The `ops.build.completed` body (JSON; empty without push) |
 | `ops-posted` | `yes`, `no` (warning) or `skipped` (no `ops-url`); empty without push |
 
@@ -188,6 +231,7 @@ jobs:
       push: ${{ github.event_name == 'push' }}
       workload: gateway
       buildkit-secret-name: npm_token
+      migrations-dir: drizzle      # the migration class on ops.build.completed
     secrets:
       buildkit-secret-value: ${{ secrets.NPM_TOKEN }}
       dispatch-token: ${{ secrets.GITOPS_DISPATCH_TOKEN }}
@@ -213,4 +257,7 @@ if a policy needs to restrict by source repo.
 [`../test/fixtures/image-build`](../test/fixtures/image-build), pushes
 `ghcr.io/agrippa-io/github-actions-image-build-selftest`, then checks from a
 separate job that the index has amd64 + arm64, the tag resolves to the output
-digest, and the signature verifies.
+digest, and the signature verifies. A second, build-only run classifies the
+fixture's two Drizzle migrations (`test/fixtures/image-build/drizzle`) and
+checks that the class is `expand-contract`, with the files and rule it expects.
+That check needs `@agrippa-io/node-devkit` 1.4.0 on npm.

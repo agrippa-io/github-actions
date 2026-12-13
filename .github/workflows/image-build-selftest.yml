@@ -4,7 +4,8 @@ name: image-build-selftest
 # multi-arch build, Trivy scan, push to GHCR, cosign keyless sign + verify, the
 # dispatch step's no-token path, and the ops.build.completed body (posted when
 # the org variable AGRIPPA_OPS_URL is set, logged otherwise). Then checks the
-# pushed index from outside.
+# pushed index from outside. A second build-only run classifies the fixture's
+# Drizzle migrations (migrations-dir).
 #
 # Pushes ghcr.io/agrippa-io/github-actions-image-build-selftest:pr-<n> /
 # sha-<7>. Pull requests from forks only build and scan (no packages / OIDC
@@ -47,6 +48,48 @@ jobs:
       ecr-mirror: none
       # A migration class, so the ops.build.completed body carries one.
       migration-class: additive
+
+  # The migration class (release-hub-1 3.2): the fixture's two Drizzle
+  # migrations against the empty tree, so both count as added. Expect
+  # expand-contract. Build and scan only. Needs @agrippa-io/node-devkit with
+  # agrippa-migration-class (>= 1.4.0) on npm and NPM_TOKEN. Without them the
+  # class falls back to destructive and the check fails.
+  migrations:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/image-build.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image-name: github-actions-image-build-selftest
+      context: test/fixtures/image-build
+      push: false
+      ecr-mirror: none
+      migrations-dir: test/fixtures/image-build/drizzle
+      migrations-base: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}
+
+  check-migrations:
+    name: check the migration class
+    needs: migrations
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: expand-contract, with both files and the rule that decided it
+        env:
+          CLASS: ${{ needs.migrations.outputs.migration-class }}
+          REPORT: ${{ needs.migrations.outputs.migrations-report }}
+        run: |
+          set -euo pipefail
+          echo "class: $CLASS"
+          echo "$REPORT" | jq .
+          [ "$CLASS" = expand-contract ] || { echo "migration class is '$CLASS', not expand-contract"; exit 1; }
+          jq -e '.class == "expand-contract"
+            and ([.files[] | [(.file | split("/") | last), .class]] == [["0000_init.sql", "additive"], ["0001_legacy_name_required.sql", "expand-contract"]])
+            and ([.files[1].statements[].rule] == ["set NOT NULL"])' <<< "$REPORT" > /dev/null \
+            || { echo "unexpected migrations report"; exit 1; }
+          echo ok
 
   check:
     name: check the pushed image

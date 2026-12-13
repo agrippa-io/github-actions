@@ -18,11 +18,20 @@ name: image-build
 #      pins the digest in deploy/envs/e2e/images.yaml by pull request. Without
 #      a `dispatch-token` (or a `workload`) this step only logs a notice.
 #   5. Post `ops.build.completed` to node-service-ops (ops-signals-1 2.3): the
-#      repository, commit, digest, this job's result and the migration class,
+#      repository, commit, digest, this job's result and the migration class
+#      (the `migration-class` input, else computed from `migrations-dir`),
 #      authenticated by a GitHub OIDC token for the `ops-audience`, so no
 #      secret is stored. Runs even when an earlier step failed or the run was
 #      cancelled. Without `ops-url` (or the org variable AGRIPPA_OPS_URL) it
 #      only logs the payload; a failed post is a warning, never a failed build.
+#
+# Migration class (release-hub-1 D5): with `migrations-dir` (and no explicit
+# `migration-class`), the Drizzle migrations this change adds are classified
+# additive / expand-contract / destructive by `agrippa-migration-class` from
+# @agrippa-io/node-devkit, compared with the pull request base or the commit
+# before the push. Installing it needs the `npm-token` secret (or the
+# `buildkit-secret-value` npm token). A classifier that cannot run makes the
+# build destructive, never "no migration".
 #
 # Consumers deploy by digest (`outputs.ref`, `<image>@sha256:…`), never by tag.
 # The tag (default `sha-<7>`) is there for people reading the registry.
@@ -174,6 +183,21 @@ on:
         required: false
         type: string
         default: ''
+      migrations-dir:
+        description: 'Drizzle migrations folder in the calling repository (e.g. `drizzle`). Set, with no `migration-class`: the migrations this change adds are classified by `agrippa-migration-class` (@agrippa-io/node-devkit). Empty: only `migration-class` counts.'
+        required: false
+        type: string
+        default: ''
+      migrations-base:
+        description: 'Git ref or object the migrations are compared with. Empty: the pull request base, else the commit before the push, else the parent commit.'
+        required: false
+        type: string
+        default: ''
+      node-devkit-version:
+        description: 'Version range of @agrippa-io/node-devkit that classifies the migrations.'
+        required: false
+        type: string
+        default: '^1.4.0'
       ops-url:
         description: 'node-service-ops base URL the build event is posted to (`<ops-url>/hooks/build`, e.g. `https://e2e.api.agrippa.io/ops/v1`). Empty: the org variable AGRIPPA_OPS_URL, else not posted. `none`: not posted, whatever the variable says.'
         required: false
@@ -191,6 +215,9 @@ on:
       dispatch-token:
         description: 'Token allowed to dispatch to `dispatch-repository` (contents write there). Absent → the dispatch is skipped.'
         required: false
+      npm-token:
+        description: 'npm read token for the private @agrippa-io scope, to install node-devkit for `migrations-dir`. Absent: `buildkit-secret-value` is tried.'
+        required: false
     outputs:
       image:
         description: 'Image repository, e.g. `ghcr.io/agrippa-io/node-service-gateway`.'
@@ -207,6 +234,12 @@ on:
       mirror-ref:
         description: 'The same digest in the ECR mirror (`<ecr-prefix>/<name>@sha256:…`). Empty without a mirror or when `push` is false.'
         value: ${{ jobs.build.outputs.mirror-ref }}
+      migration-class:
+        description: '`additive`, `expand-contract` or `destructive`: the `migration-class` input, else the class computed from `migrations-dir`. Empty: no migration.'
+        value: ${{ jobs.build.outputs.migration-class }}
+      migrations-report:
+        description: 'The classifier report (JSON: class, files with their statements and rules, warnings). Empty unless `migrations-dir` ran.'
+        value: ${{ jobs.build.outputs.migrations-report }}
       ops-event:
         description: 'The ops.build.completed body built for node-service-ops (JSON). Empty when `push` is false.'
         value: ${{ jobs.build.outputs.ops-event }}
@@ -228,6 +261,8 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
       ref: ${{ steps.push.outputs.digest && format('{0}@{1}', steps.meta.outputs.image, steps.push.outputs.digest) || '' }}
       mirror-ref: ${{ steps.push.outputs.digest && steps.meta.outputs.mirror-image && format('{0}@{1}', steps.meta.outputs.mirror-image, steps.push.outputs.digest) || '' }}
+      migration-class: ${{ inputs.migration-class || steps.migrations.outputs.class }}
+      migrations-report: ${{ steps.migrations.outputs.report }}
       ops-event: ${{ steps.ops.outputs.payload }}
       ops-posted: ${{ steps.ops.outputs.posted }}
     steps:
@@ -295,6 +330,59 @@ jobs:
           echo "Mirror: ${mirror:-none}"
           echo "Tags:"
           echo "$tags"
+
+      # The migration class (release-hub-1 D5) of the Drizzle migrations this
+      # change adds. Only runs the classifier when a .sql file under
+      # migrations-dir changed; one that cannot run counts as destructive.
+      - name: Set up Node (migration class)
+        if: inputs.migrations-dir != '' && inputs.migration-class == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          scope: '@agrippa-io'
+
+      - name: Migration class
+        id: migrations
+        if: inputs.migrations-dir != '' && inputs.migration-class == ''
+        env:
+          DIR: ${{ inputs.migrations-dir }}
+          BASE: ${{ inputs.migrations-base || github.event.pull_request.base.sha || github.event.before }}
+          VERSION: ${{ inputs.node-devkit-version }}
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token || secrets.buildkit-secret-value }}
+        run: |
+          set -uo pipefail
+          has() { git cat-file -e "$1" 2>/dev/null; }
+          # The checkout is shallow: fetch the base, or fall back to the parent
+          # commit, or (a first commit) the empty tree, so every migration is new.
+          [ "$BASE" != 0000000000000000000000000000000000000000 ] || BASE=""
+          if [ -n "$BASE" ] && ! has "$BASE"; then git fetch -q --no-tags --depth=1 origin "$BASE" || true; fi
+          if [ -z "$BASE" ] || ! has "$BASE"; then
+            [ -z "$BASE" ] || echo "::warning::migrations-base $BASE not found: comparing with the parent commit instead."
+            git fetch -q --no-tags --deepen=1 origin "$GITHUB_SHA" || true
+            if has HEAD^; then BASE="$(git rev-parse HEAD^)"; else BASE="$(git hash-object -t tree /dev/null)"; fi
+          fi
+          echo "Migrations under $DIR, compared with $BASE"
+          report="$RUNNER_TEMP/migrations.json"
+          if changed="$(git diff --name-only --no-renames "$BASE" HEAD -- "$DIR")" && ! grep -q '\.sql$' <<< "$changed"; then
+            echo "No migration in this change."
+            echo "class=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if npx --yes --package "@agrippa-io/node-devkit@$VERSION" -- \
+              agrippa-migration-class --dir "$DIR" --base "$BASE" --head HEAD --json > "$report"; then
+            jq -r '.warnings[] | "::warning::\(.)"' "$report"
+            class="$(jq -r '.class // ""' "$report")"
+          else
+            echo "::warning::agrippa-migration-class (@agrippa-io/node-devkit@$VERSION) did not run: the build counts as destructive (release-hub-1 D5). Check npm-token and the version."
+            class=destructive
+            jq -n '{class: "destructive", files: [], warnings: ["the classifier did not run"]}' > "$report"
+          fi
+          echo "Migration class: ${class:-none}"
+          {
+            echo "class=$class"
+            echo "report=$(jq -c . "$report")"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU (cross-platform builds)
         uses: docker/setup-qemu-action@v4
@@ -439,7 +527,7 @@ jobs:
           COMMIT: ${{ github.sha }}
           RESULT: ${{ job.status }}
           DIGEST: ${{ steps.push.outputs.digest }}
-          MIGRATION_CLASS: ${{ inputs.migration-class }}
+          MIGRATION_CLASS: ${{ inputs.migration-class || steps.migrations.outputs.class }}
           STARTED_AT: ${{ steps.started.outputs.at }}
         run: |
           set -euo pipefail
@@ -488,6 +576,8 @@ jobs:
           MIRROR: ${{ steps.meta.outputs.mirror-image }}
           PUSHED: ${{ inputs.push }}
           OPS_POSTED: ${{ steps.ops.outputs.posted }}
+          MIGRATION_CLASS: ${{ inputs.migration-class || steps.migrations.outputs.class }}
+          MIGRATIONS_REPORT: ${{ steps.migrations.outputs.report }}
         run: |
           {
             echo "### Image"
@@ -503,5 +593,14 @@ jobs:
             else
               echo "| pushed | no (build and scan only) |"
             fi
+            echo "| migration class | ${MIGRATION_CLASS:-none} |"
             if [ -n "$OPS_POSTED" ]; then echo "| ops.build.completed | $OPS_POSTED |"; fi
+            if [ -n "$MIGRATIONS_REPORT" ]; then
+              echo
+              echo "#### Migrations"
+              echo
+              jq -r '.files[] | "- `\(.file)`: **\(.class)**"
+                + (if .override then " (overridden from \(.override.computed): \(.override.reason))" else "" end)
+                + ([.statements[] | select(.class != "additive") | "\n  - \(.class): \(.rule)"] | join(""))' <<< "$MIGRATIONS_REPORT"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
