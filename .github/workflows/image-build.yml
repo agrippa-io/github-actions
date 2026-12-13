@@ -18,8 +18,10 @@ name: image-build
 #      pins the digest in deploy/envs/e2e/images.yaml by pull request. Without
 #      a `dispatch-token` (or a `workload`) this step only logs a notice.
 #   5. Post `ops.build.completed` to node-service-ops (ops-signals-1 2.3): the
-#      repository, commit, digest, this job's result and the migration class
-#      (the `migration-class` input, else computed from `migrations-dir`),
+#      repository, commit, digest, this job's result, the migration class
+#      (the `migration-class` input, else computed from `migrations-dir`) and
+#      the resolved @agrippa-io/platform-contracts version (`contractsVersion`,
+#      from the package-lock in `context`, else at the repository root),
 #      authenticated by a GitHub OIDC token for the `ops-audience`, so no
 #      secret is stored. Runs even when an earlier step failed or the run was
 #      cancelled. Without `ops-url` (or the org variable AGRIPPA_OPS_URL) it
@@ -240,6 +242,9 @@ on:
       migrations-report:
         description: 'The classifier report (JSON: class, files with their statements and rules, warnings). Empty unless `migrations-dir` ran.'
         value: ${{ jobs.build.outputs.migrations-report }}
+      contracts-version:
+        description: 'The @agrippa-io/platform-contracts version the package-lock resolves (in `context`, else the repository root). Empty when the repository does not use it.'
+        value: ${{ jobs.build.outputs.contracts-version }}
       ops-event:
         description: 'The ops.build.completed body built for node-service-ops (JSON). Empty when `push` is false.'
         value: ${{ jobs.build.outputs.ops-event }}
@@ -263,6 +268,7 @@ jobs:
       mirror-ref: ${{ steps.push.outputs.digest && steps.meta.outputs.mirror-image && format('{0}@{1}', steps.meta.outputs.mirror-image, steps.push.outputs.digest) || '' }}
       migration-class: ${{ inputs.migration-class || steps.migrations.outputs.class }}
       migrations-report: ${{ steps.migrations.outputs.report }}
+      contracts-version: ${{ steps.contracts.outputs.version }}
       ops-event: ${{ steps.ops.outputs.payload }}
       ops-posted: ${{ steps.ops.outputs.posted }}
     steps:
@@ -271,6 +277,30 @@ jobs:
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
+
+      # The @agrippa-io/platform-contracts version this build resolved
+      # (release-hub-1 3.3): the release hub compares it across the services of
+      # a release that share a Kafka topic. Read from the package-lock in
+      # `context`, else at the repository root; empty when the repository does
+      # not use the package (or has no lockfile).
+      - name: Platform-contracts version
+        id: contracts
+        env:
+          CONTEXT: ${{ inputs.context }}
+        run: |
+          set -euo pipefail
+          version=""
+          for lock in "$CONTEXT/package-lock.json" package-lock.json; do
+            [ -f "$lock" ] || continue
+            version="$(jq -r '(.packages["node_modules/@agrippa-io/platform-contracts"].version // .dependencies["@agrippa-io/platform-contracts"].version // "")' "$lock" 2>/dev/null || true)"
+            break
+          done
+          if [ -n "$version" ] && ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$' <<< "$version"; then
+            echo "::warning::platform-contracts version '$version' in the package-lock is not semver: not reported."
+            version=""
+          fi
+          echo "platform-contracts: ${version:-none}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Image name and tags
         id: meta
@@ -528,6 +558,7 @@ jobs:
           RESULT: ${{ job.status }}
           DIGEST: ${{ steps.push.outputs.digest }}
           MIGRATION_CLASS: ${{ inputs.migration-class || steps.migrations.outputs.class }}
+          CONTRACTS_VERSION: ${{ steps.contracts.outputs.version }}
           STARTED_AT: ${{ steps.started.outputs.at }}
         run: |
           set -euo pipefail
@@ -535,10 +566,12 @@ jobs:
           payload="$(jq -cn \
             --arg repo "$REPO" --arg commit "$COMMIT" --arg result "$RESULT" \
             --arg digest "$DIGEST" --arg migrationClass "$MIGRATION_CLASS" \
+            --arg contractsVersion "$CONTRACTS_VERSION" \
             --arg startedAt "$STARTED_AT" --arg completedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{repo: $repo, commit: $commit, result: $result,
               imageDigest: (if $digest == "" then null else $digest end),
               migrationClass: (if $migrationClass == "" then null else $migrationClass end),
+              contractsVersion: (if $contractsVersion == "" then null else $contractsVersion end),
               startedAt: $startedAt, completedAt: $completedAt}')"
           echo "ops.build.completed: $payload"
           echo "payload=$payload" >> "$GITHUB_OUTPUT"
@@ -578,6 +611,7 @@ jobs:
           OPS_POSTED: ${{ steps.ops.outputs.posted }}
           MIGRATION_CLASS: ${{ inputs.migration-class || steps.migrations.outputs.class }}
           MIGRATIONS_REPORT: ${{ steps.migrations.outputs.report }}
+          CONTRACTS_VERSION: ${{ steps.contracts.outputs.version }}
         run: |
           {
             echo "### Image"
@@ -594,6 +628,7 @@ jobs:
               echo "| pushed | no (build and scan only) |"
             fi
             echo "| migration class | ${MIGRATION_CLASS:-none} |"
+            echo "| platform-contracts | ${CONTRACTS_VERSION:-none} |"
             if [ -n "$OPS_POSTED" ]; then echo "| ops.build.completed | $OPS_POSTED |"; fi
             if [ -n "$MIGRATIONS_REPORT" ]; then
               echo

@@ -134,12 +134,13 @@ jobs:
             --certificate-identity-regexp '^https://github\.com/agrippa-io/github-actions/\.github/workflows/image-build\.yml@' \
             --output text > /dev/null
           # The ops.build.completed body (ops-signals-1 2.3): this repo, commit
-          # and digest, a success, the migration class passed in.
+          # and digest, a success, the migration class passed in, and the
+          # platform-contracts version of the fixture's package-lock (release-hub-1 3.3).
           echo "ops event ($OPS_POSTED): $OPS_EVENT"
           case "$OPS_POSTED" in yes|no|skipped) ;; *) echo "ops-posted is '$OPS_POSTED'"; exit 1 ;; esac
           jq -e --arg repo "$REPO" --arg commit "$COMMIT" --arg digest "$DIGEST" \
             '.repo == $repo and .commit == $commit and .result == "success" and .imageDigest == $digest
-             and .migrationClass == "additive" and (.startedAt | test("^[0-9-]+T[0-9:]+Z$"))
+             and .migrationClass == "additive" and .contractsVersion == "1.5.0" and (.startedAt | test("^[0-9-]+T[0-9:]+Z$"))
              and .startedAt <= .completedAt' <<< "$OPS_EVENT" > /dev/null \
             || { echo "unexpected ops.build.completed body"; exit 1; }
           echo "ok: $REF"
