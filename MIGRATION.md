@@ -510,7 +510,7 @@ commits (`merge-method: merge`).
 - **Org Dependabot secret `NPM_TOKEN`.** Dependabot runs see Dependabot secrets
   only, not Actions secrets. The same secret lets the consumer's `ci.yml` install
   private packages on Dependabot PRs.
-- **Repo setting "Allow auto-merge"** (Settings → General).
+- **Repo setting "Allow auto-merge"** (Settings → General; see the `operator-allow-auto-merge` walkthrough (node-service-docs `docs/recipes/operator-allow-auto-merge.md`)).
 - **Docker builds** mount the token as a BuildKit secret, never as a build arg:
   ```dockerfile
   RUN --mount=type=secret,id=npm_token \
