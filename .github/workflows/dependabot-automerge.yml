@@ -22,7 +22,7 @@ name: dependabot-automerge
 #       if: github.actor == 'dependabot[bot]'
 #       uses: agrippa-io/github-actions/.github/workflows/dependabot-automerge.yml@v1
 #
-# Requirements: "Allow auto-merge" enabled in the repo settings. Dependabot-run
+# Requirements: "Allow auto-merge" enabled in the repo settings (how: the `operator-allow-auto-merge` walkthrough (node-service-docs `docs/recipes/operator-allow-auto-merge.md`)). Dependabot-run
 # workflows only see *Dependabot* secrets; the GITHUB_TOKEN here gets the
 # permissions granted by the caller.
 

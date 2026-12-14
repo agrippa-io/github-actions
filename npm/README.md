@@ -704,7 +704,7 @@ workflow skips creation rather than opening a duplicate.
 
 With `auto-merge: true` (the default) the consumer repo needs two settings:
 
-- **Settings → General → Allow auto-merge** — otherwise enabling auto-merge fails.
+- **Settings → General → Allow auto-merge** — otherwise enabling auto-merge fails. Step-by-step, with a one-pass command for many repos: the `operator-allow-auto-merge` walkthrough (node-service-docs `docs/recipes/operator-allow-auto-merge.md`).
 - **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** — the approval is posted by `github-actions[bot]` via `GITHUB_TOKEN`. It's a different identity from the PAT user that opens the PR, so it isn't a self-approval.
 
 The PR is opened with the PAT, not `GITHUB_TOKEN`, on purpose: a PR opened by `GITHUB_TOKEN` doesn't trigger `pull_request` workflows, so the target branch's required checks would never run and auto-merge would wait forever. You only need to step in if the PR reports merge conflicts; resolve them on the sync branch.

@@ -33,7 +33,7 @@ on:
         type: string
         default: sync
       auto-merge:
-        description: 'Approve the back-merge PR and enable auto-merge so it lands on `to` with no manual step. Needs "Allow auto-merge" enabled in the consumer repo.'
+        description: 'Approve the back-merge PR and enable auto-merge so it lands on `to` with no manual step. Needs "Allow auto-merge" enabled in the consumer repo (see the operator-allow-auto-merge walkthrough, node-service-docs docs/recipes).'
         required: false
         type: boolean
         default: true
