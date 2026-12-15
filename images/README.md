@@ -32,7 +32,9 @@ What one run does:
 2. **Multi-arch push.** Builds every platform in `platforms` (default
    `linux/amd64,linux/arm64`, QEMU for the foreign one) and pushes the image
    index to `ghcr.io/<owner>/<repo>` with tag `sha-<7>` (or `tag`) plus any
-   `extra-tags`. Layers come from the GHA cache the scan build filled.
+   `extra-tags`. Layers come from the GHA cache the scan build filled. A failed first
+   attempt is retried once (arm64 under QEMU can crash in `npm ci`), so a flake
+   does not need a manual rerun.
 3. **Keyless signature.** `cosign sign` signs the pushed digest with a
    certificate minted from the run's GitHub OIDC token (Fulcio) and logged in
    Rekor; no key exists to store or rotate. The signature is verified in the

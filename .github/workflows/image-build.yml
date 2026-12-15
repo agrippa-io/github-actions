@@ -476,9 +476,13 @@ jobs:
       # 2. Multi-arch build and push. The pushed digest is the image index; one
       #    build pushes every tag (GHCR and the ECR mirror), so it is the same
       #    digest in both.
+      #    arm64 under QEMU can segfault or hit an illegal instruction in `npm ci`
+      #    (a flake, not the Dockerfile), so a failed first attempt is retried once
+      #    from the layer cache; a second failure fails the job.
       - name: Build and push (${{ inputs.platforms }})
-        id: push
+        id: push-first
         if: inputs.push
+        continue-on-error: true
         uses: docker/build-push-action@v7
         with:
           context: ${{ inputs.context }}
@@ -494,6 +498,32 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=${{ steps.meta.outputs.cache-scope }}
           cache-to: type=gha,mode=max,scope=${{ steps.meta.outputs.cache-scope }}
+
+      - name: Build and push, retry after a failed first attempt (${{ inputs.platforms }})
+        id: push-retry
+        if: inputs.push && steps.push-first.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.context }}/${{ inputs.dockerfile }}
+          platforms: ${{ inputs.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ inputs.build-args }}
+          secrets: |
+            ${{ inputs.buildkit-secret-name != '' && format('{0}={1}', inputs.buildkit-secret-name, secrets.buildkit-secret-value) || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ steps.meta.outputs.cache-scope }}
+          cache-to: type=gha,mode=max,scope=${{ steps.meta.outputs.cache-scope }}
+
+      - name: Pushed digest
+        id: push
+        if: inputs.push
+        env:
+          DIGEST: ${{ steps.push-retry.outputs.digest || steps.push-first.outputs.digest }}
+        run: echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
       # 3. Keyless signature of the digest, verified immediately.
       - name: Install cosign
