@@ -125,6 +125,11 @@ on:
         required: false
         type: string
         default: ''
+      buildkit-secret-2-name:
+        description: 'Name of a second BuildKit secret (`RUN --mount=type=secret,id=<name>`) fed from the `buildkit-secret-2-value` secret, e.g. a browser API key. Empty means no second mount.'
+        type: string
+        required: false
+        default: ''
       push:
         description: 'Push, sign and dispatch. False (e.g. on pull requests) builds and scans only.'
         required: false
@@ -213,6 +218,9 @@ on:
     secrets:
       buildkit-secret-value:
         description: 'Value of the BuildKit secret (typically an npm token). Required when `buildkit-secret-name` is set.'
+        required: false
+      buildkit-secret-2-value:
+        description: 'Value of the second BuildKit secret. Required when `buildkit-secret-2-name` is set.'
         required: false
       dispatch-token:
         description: 'Token allowed to dispatch to `dispatch-repository` (contents write there). Absent → the dispatch is skipped.'
@@ -457,6 +465,7 @@ jobs:
           build-args: ${{ inputs.build-args }}
           secrets: |
             ${{ inputs.buildkit-secret-name != '' && format('{0}={1}', inputs.buildkit-secret-name, secrets.buildkit-secret-value) || '' }}
+            ${{ inputs.buildkit-secret-2-name != '' && format('{0}={1}', inputs.buildkit-secret-2-name, secrets.buildkit-secret-2-value) || '' }}
           cache-from: type=gha,scope=${{ steps.meta.outputs.cache-scope }}
           cache-to: type=gha,mode=max,scope=${{ steps.meta.outputs.cache-scope }}
 
@@ -493,6 +502,7 @@ jobs:
           build-args: ${{ inputs.build-args }}
           secrets: |
             ${{ inputs.buildkit-secret-name != '' && format('{0}={1}', inputs.buildkit-secret-name, secrets.buildkit-secret-value) || '' }}
+            ${{ inputs.buildkit-secret-2-name != '' && format('{0}={1}', inputs.buildkit-secret-2-name, secrets.buildkit-secret-2-value) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -512,6 +522,7 @@ jobs:
           build-args: ${{ inputs.build-args }}
           secrets: |
             ${{ inputs.buildkit-secret-name != '' && format('{0}={1}', inputs.buildkit-secret-name, secrets.buildkit-secret-value) || '' }}
+            ${{ inputs.buildkit-secret-2-name != '' && format('{0}={1}', inputs.buildkit-secret-2-name, secrets.buildkit-secret-2-value) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
