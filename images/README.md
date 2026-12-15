@@ -183,6 +183,7 @@ for it in `extra-tags`.
 | `extra-tags` | — | More tags, one per line |
 | `build-args` | — | `KEY=value`, one per line |
 | `buildkit-secret-name` | — | BuildKit secret id (`RUN --mount=type=secret,id=<name>`); value from the `buildkit-secret-value` secret |
+| `buildkit-secret-2-name` | — | A second BuildKit secret id (e.g. a browser API key); value from the `buildkit-secret-2-value` secret. Independent of the first, so either may be set alone |
 | `push` | `true` | `false` = build and scan only |
 | `scan-severity` | `CRITICAL` | Severities that fail the build |
 | `scan-ignore-unfixed` | `true` | Skip findings with no fix yet |
@@ -204,6 +205,7 @@ for it in `extra-tags`.
 | Secret | Description |
 | ------ | ----------- |
 | `buildkit-secret-value` | Value of the BuildKit secret (typically `NPM_TOKEN`) |
+| `buildkit-secret-2-value` | Value of the second BuildKit secret; required when `buildkit-secret-2-name` is set |
 | `dispatch-token` | Token with contents write on `dispatch-repository`; absent → no dispatch |
 | `npm-token` | npm read token for `@agrippa-io`, to install node-devkit for `migrations-dir`; absent → `buildkit-secret-value` |
 
