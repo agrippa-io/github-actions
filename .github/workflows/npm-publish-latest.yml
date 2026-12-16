@@ -11,6 +11,13 @@ name: npm-publish-latest
 # Creates a `vX.Y.Z` git tag remotely via repos.createRelease pinned to the
 # triggering commit, so the caller doesn't need `git push --tag` access to
 # a protected branch.
+#
+# Trusted publishing (no approval): when the calling repo's variable
+# NPM_TRUSTED_PUBLISHING is 'true', the version is published directly over OIDC,
+# whatever `mode` says. npm must list the CALLING workflow file as a trusted
+# publisher with direct publish allowed (npm/scripts/setup-trusted-publishing.sh).
+# npm accepts GitHub-hosted runners only, so the job then ignores vars.RUNNER.
+# If npm refuses the publish, the version is staged for a 2FA approval instead.
 
 on:
   workflow_call:
@@ -72,10 +79,10 @@ on:
 jobs:
   publish:
     name: Publish latest to npm
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' && 'ubuntu-latest' || vars.RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write    # required by create-release-and-tag
-      id-token: write    # reserved for npm OIDC / consumer AWS OIDC chained from this workflow
+      id-token: write    # npm trusted publishing (OIDC) / consumer AWS OIDC chained from this workflow
     outputs:
       version: ${{ steps.read-version.outputs.version }}
       tag: ${{ steps.read-version.outputs.tag }}
@@ -109,21 +116,38 @@ jobs:
             *) echo "::error::mode must be 'publish' or 'stage' (got '$MODE')"; exit 1 ;;
           esac
 
-      - name: 'Publish to npm (dist-tag: latest)'
-        if: inputs.mode == 'publish'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
-        run: npm publish --tag latest --access ${{ inputs.access }}
-
-      - name: Install an npm CLI with `npm stage`
-        if: inputs.mode == 'stage'
+      - name: Install an npm CLI with trusted publishing and `npm stage`
+        if: vars.NPM_TRUSTED_PUBLISHING == 'true' || inputs.mode == 'stage'
         shell: bash
         env:
           NPM_VERSION: ${{ inputs.npm-version }}
         run: npm install -g "npm@$NPM_VERSION" && npm --version
 
+      - id: trusted
+        name: 'Publish to npm over OIDC (dist-tag: latest)'
+        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+        shell: bash
+        env:
+          ACCESS: ${{ inputs.access }}
+        run: |
+          set -euo pipefail
+          SPEC=$(node -p "const p = require('./package.json'); p.name + '@' + p.version")
+          if npm publish --tag latest --access "$ACCESS"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "### Published \`$SPEC\` (trusted publishing, no approval needed)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::npm refused the trusted publish of $SPEC; staging it for a 2FA approval instead. Check the package's trusted publisher on npmjs.com."
+          fi
+
+      - name: 'Publish to npm (dist-tag: latest)'
+        if: vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'publish'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
+        run: npm publish --tag latest --access ${{ inputs.access }}
+
       - name: 'Stage on npm (dist-tag: latest)'
-        if: inputs.mode == 'stage'
+        if: steps.trusted.outputs.published == 'false' || (vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'stage')
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
