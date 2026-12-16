@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Let the release workflow of each @agrippa-io library publish to npm with no
+# approval: registers agrippa-io/<repo> + release.yml as a trusted publisher of
+# @agrippa-io/<repo> (direct publish and staging), then sets the repo variable
+# NPM_TRUSTED_PUBLISHING=true so npm-publish-latest uses it.
+#
+#   npm/scripts/setup-trusted-publishing.sh node-events node-http ...
+#   DRY_RUN=1 npm/scripts/setup-trusted-publishing.sh node-events
+#
+# Run it yourself, signed in with `npm login`: npm asks for 2FA on the first
+# package; pick "skip 2FA for the next 5 minutes" there to cover the rest.
+# npm drops a new trusted publisher that has no successful publish within two
+# days, so name only the libraries about to be released.
+set -euo pipefail
+
+SCOPE='@agrippa-io'
+ORG='agrippa-io'
+WORKFLOW='release.yml'
+NPM=(npx --yes npm@^11.15.0)
+
+[ $# -gt 0 ] || { echo "usage: $0 <library>..." >&2; exit 2; }
+"${NPM[@]}" whoami >/dev/null || { echo "Sign in first: npm login" >&2; exit 1; }
+
+failed=()
+for lib in "$@"; do
+  echo "== $SCOPE/$lib"
+  args=(trust github "$SCOPE/$lib" --repo "$ORG/$lib" --file "$WORKFLOW" --allow-publish --allow-stage-publish --yes)
+  if [ -n "${DRY_RUN:-}" ]; then
+    "${NPM[@]}" "${args[@]}" --dry-run || failed+=("$lib")
+    continue
+  fi
+  if "${NPM[@]}" "${args[@]}"; then
+    gh variable set NPM_TRUSTED_PUBLISHING --repo "$ORG/$lib" --body true || failed+=("$lib")
+  else
+    failed+=("$lib")
+  fi
+  sleep 2
+done
+
+[ ${#failed[@]} -eq 0 ] || { echo "Not set up: ${failed[*]}" >&2; exit 1; }

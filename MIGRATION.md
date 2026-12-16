@@ -433,6 +433,17 @@ publish-prod:
   secrets: { npm-token: '${{ secrets.NPM_TOKEN }}' }
 ```
 
+**No approval: trusted publishing.** Set the repo variable
+`NPM_TRUSTED_PUBLISHING=true` and `npm-publish-latest` publishes directly over
+OIDC, with no token and no 2FA, whatever `mode` says. npm must first list the
+repo's `release.yml` as a trusted publisher:
+[`npm/scripts/setup-trusted-publishing.sh`](npm/scripts/setup-trusted-publishing.sh)
+does both for the libraries you name. Run it just before their next release,
+because npm drops a new trusted publisher that isn't used within two days. The
+job runs on a GitHub-hosted runner (npm accepts no others) and falls back to
+staging if npm refuses. The caller job needs `id-token: write`. Prereleases
+(`npm-publish-prerelease`) are still staged.
+
 After a stage run, the job summary prints the next step. A maintainer approves
 the version, which publishes it with the dist-tag it was staged under:
 
