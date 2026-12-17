@@ -608,6 +608,9 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
           TAG: ${{ steps.meta.outputs.tag }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The full 40-character commit the image was built from: gitops-bump
+          # writes it as `source` next to the digest (deploy-kit-1 6.1).
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ -n "$APP_TOKEN" ]; then
@@ -618,7 +621,8 @@ jobs:
               -f "inputs[workload]=$WORKLOAD" \
               -f "inputs[digest]=$DIGEST" \
               -f "inputs[tag]=$TAG" \
-              -f "inputs[source]=$SOURCE"
+              -f "inputs[source]=$SOURCE" \
+              -f "inputs[commit]=$COMMIT"
             echo "Started $WORKFLOW in $REPO: $WORKLOAD $DIGEST ($TAG)"
           elif [ -n "$TOKEN" ]; then
             export GH_TOKEN="$TOKEN"
@@ -627,7 +631,8 @@ jobs:
               -f "client_payload[workload]=$WORKLOAD" \
               -f "client_payload[digest]=$DIGEST" \
               -f "client_payload[tag]=$TAG" \
-              -f "client_payload[source]=$SOURCE"
+              -f "client_payload[source]=$SOURCE" \
+              -f "client_payload[commit]=$COMMIT"
             echo "Dispatched $EVENT to $REPO: $WORKLOAD $DIGEST ($TAG)"
           else
             echo "::notice::No dispatch credential: not dispatching $WORKLOAD ($DIGEST) to $REPO."
