@@ -68,6 +68,7 @@ Caller is responsible for `actions/checkout@v4`.
 | `registry-url` | no | `https://registry.npmjs.org` | Registry the scope authenticates against |
 | `npm-token` | **yes** | — | Pass a secret; never hardcode |
 | `package-manager` | no | `auto` | `auto` detects from lockfile; force with `yarn` or `npm` |
+| `working-directory` | no | `.` | Folder holding the package and its lockfile; detection, cache and install run there |
 
 | Output | Description |
 | ------ | ----------- |
@@ -604,6 +605,9 @@ to the protected branch.
 | `node-version-file` | no | `.nvmrc` | Forwarded to `setup-yarn-project` |
 | `registry-url` | no | `https://registry.npmjs.org` | npm registry |
 | `access` | no | `restricted` | Passed to `npm publish --access` |
+| `working-directory` | no | `.` | Folder holding the package's `package.json`, for a package in a subfolder |
+| `tag-prefix` | no | `` | Prepended to the tag: `deploy-kit-` gives `deploy-kit-v0.1.0`. Empty keeps `vX.Y.Z` |
+| `dry-run` | no | `false` | Runs `npm publish --dry-run`; stages, publishes and releases nothing. `tag` still shows the tag it would create |
 | `generate-release-notes` | no | `true` | Auto-generate notes from PRs since previous tag |
 
 | Secret | Required | Description |
@@ -613,7 +617,7 @@ to the protected branch.
 | Output | Description |
 | ------ | ----------- |
 | `version` | Version that was published |
-| `tag` | Git tag created (e.g. `v0.1.0`) |
+| `tag` | Git tag created (e.g. `v0.1.0`, or `<tag-prefix>v0.1.0`) |
 | `release-url` | HTML URL of the GitHub Release |
 
 ```yaml
@@ -628,6 +632,18 @@ publish-prod:
 ```
 
 The workflow internally declares `permissions: contents: write` + `id-token: write` on its own job, so the caller does not need to set those.
+
+A package in a subfolder of a repo that releases several packages:
+
+```yaml
+with:
+  npm-scope: '@agrippa-io'
+  working-directory: deploy/registry/contract
+  tag-prefix: deploy-kit-
+  dry-run: true   # drop to publish for real
+```
+
+The package needs its own lockfile in that folder (the install is `npm ci` there).
 
 ---
 
