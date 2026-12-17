@@ -88,6 +88,14 @@ inputs:
     description: 'Directory holding package.json and the spec.'
     required: false
     default: '.'
+  notify-repos:
+    description: 'owner/repo list (comma or space separated) sent a repository_dispatch docs-version-published (client_payload { source, version }) when a version is newly created (201), e.g. the three SDK repos. A failed dispatch warns and does not fail the step.'
+    required: false
+    default: ''
+  notify-token:
+    description: 'Token that may dispatch to notify-repos (a PAT or app token with contents:write on them; the job GITHUB_TOKEN cannot reach other repos).'
+    required: false
+    default: ''
   dry-run:
     description: 'true prints the request and sends nothing.'
     required: false
@@ -130,5 +138,7 @@ runs:
         DOCS_GRAPHQL_DOCUMENT: ${{ inputs.graphql-document }}
         DOCS_EVENTS: ${{ inputs.events }}
         DOCS_RECIPES: ${{ inputs.recipes }}
+        DOCS_NOTIFY_REPOS: ${{ inputs.notify-repos }}
+        DOCS_NOTIFY_TOKEN: ${{ inputs.notify-token }}
         DOCS_DRY_RUN: ${{ inputs.dry-run }}
       run: '"$GITHUB_ACTION_PATH/publish.sh"'

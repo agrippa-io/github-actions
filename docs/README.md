@@ -44,6 +44,8 @@ no-op (200, success), different content under the same version fails (409).
 | `events` | `docs/events.json` when it exists | the service's event manifest (topics it produces / consumes); `none` sends none |
 | `recipes` | `docs/recipes` when it has `*.md` | directory of repo-authored recipes, sent as `recipes`; `none` sends none |
 | `working-directory` | `.` | where `package.json` and the spec live |
+| `notify-repos` | none | `owner/repo` list (comma or space separated) sent a `repository_dispatch` `docs-version-published` with `client_payload { source, version }` when a version is **newly created** (201; not on 200 or a dry run), e.g. the three SDK repos, whose `sync` regenerates on it. A failed dispatch warns and never fails the step |
+| `notify-token` | none | token that may dispatch to `notify-repos` (PAT or app token with `contents: write` on them; the job's `GITHUB_TOKEN` cannot reach other repos) |
 | `dry-run` | `false` | print the request, send nothing |
 
 | Output | Meaning |

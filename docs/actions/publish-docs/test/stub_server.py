@@ -57,6 +57,14 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         if self.path.startswith('/graphql') or self.path.startswith('/api/graphql'):
             return self.graphql(raw)
+        if self.path.endswith('/dispatches'):
+            with open(LOG, 'a') as log:
+                log.write(json.dumps({'path': self.path, 'auth': self.headers.get('Authorization'), 'dispatch': json.loads(raw)}) + '\n')
+            if '/missing/' in self.path:
+                return self.reply(404, {'message': 'Not Found'})
+            self.send_response(204)
+            self.end_headers()
+            return
         form = raw.decode()
         ok = self.path == '/token' and 'grant_type=client_credentials' in form and 'scope=docs%3Apublish' in form or 'scope=docs:publish' in form
         self.reply(200 if ok else 400, {'access_token': 'fetched-token'} if ok else {'error': 'bad'})
