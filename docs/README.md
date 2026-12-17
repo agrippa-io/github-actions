@@ -208,7 +208,9 @@ it, with a notice in the run. `true` always dry-runs; `false` fails when there
 is no URL. All of the action's inputs (`kind`, `format`, `spec-path`,
 `graphql`, `graphql-endpoint`, `graphql-document`, `events`, `recipes`, `source-key`, `name`,
 `version`, `doc-space-key` (default `platform`), `working-directory`) pass
-through, plus `install` (default `true`), `build-command`, `npm-scope`,
+through (with `notify-repos`, and the `notify-token` secret that lets it dispatch
+`docs-version-published` to those repos when a version is newly created, e.g.
+`agrippa-io/sdk-typescript agrippa-io/sdk-python agrippa-io/sdk-java`), plus `install` (default `true`), `build-command`, `npm-scope`,
 `node-version-file` and `package-manager`. Outputs: `outcome`, `version`.
 
 The workflow pins `publish-docs` and `setup-node-project` at its own release

@@ -117,6 +117,11 @@ on:
         required: false
         type: string
         default: ''
+      notify-repos:
+        description: 'owner/repo list (comma or space separated) sent a repository_dispatch docs-version-published when a version is newly created, e.g. the three SDK repos. Needs the notify-token secret.'
+        required: false
+        type: string
+        default: ''
       dry-run:
         description: 'auto (dry run when no API URL or credentials), true or false.'
         required: false
@@ -131,6 +136,9 @@ on:
         required: false
       docs-client-secret:
         description: 'Client secret of vars.DOCS_PUBLISH_CLIENT_ID.'
+        required: false
+      notify-token:
+        description: 'PAT or app token that may dispatch to notify-repos (contents:write on them); the job GITHUB_TOKEN cannot.'
         required: false
     outputs:
       outcome:
@@ -154,7 +162,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - if: ${{ inputs.install }}
-        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.28.0
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.31.0
         with:
           npm-scope: ${{ inputs.npm-scope }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -201,7 +209,7 @@ jobs:
           echo "dry-run=$dry" >> "$GITHUB_OUTPUT"
 
       - id: publish
-        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.28.0
+        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.31.0
         with:
           api-url: ${{ steps.resolve.outputs.api-url }}
           token: ${{ secrets.docs-token }}
@@ -221,4 +229,6 @@ jobs:
           events: ${{ inputs.events }}
           recipes: ${{ inputs.recipes }}
           working-directory: ${{ inputs.working-directory }}
+          notify-repos: ${{ inputs.notify-repos }}
+          notify-token: ${{ secrets.notify-token }}
           dry-run: ${{ steps.resolve.outputs.dry-run }}
