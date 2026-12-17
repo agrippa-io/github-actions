@@ -39,6 +39,14 @@ inputs:
       to force one.
     required: false
     default: auto
+  working-directory:
+    description: >
+      Folder holding the package (its `package.json` and lockfile), relative to
+      the workspace root. Lockfile detection, the dependency cache and the
+      install all run there. `node-version-file` stays relative to the
+      workspace root.
+    required: false
+    default: .
 
 outputs:
   package-manager:
@@ -51,6 +59,7 @@ runs:
     - id: detect
       name: Detect package manager
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       run: |
         PM="${{ inputs.package-manager }}"
         if [ "$PM" = "auto" ]; then
@@ -71,11 +80,13 @@ runs:
       with:
         node-version-file: ${{ inputs.node-version-file }}
         cache: ${{ steps.detect.outputs.package-manager }}
+        cache-dependency-path: ${{ inputs.working-directory }}/${{ steps.detect.outputs.package-manager == 'yarn' && 'yarn.lock' || 'package-lock.json' }}
         registry-url: ${{ inputs.registry-url }}
         scope: ${{ inputs.npm-scope }}
 
     - name: Install dependencies
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
         NODE_AUTH_TOKEN: ${{ inputs.npm-token }}
       run: |
