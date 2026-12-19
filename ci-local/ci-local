@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# ci-local: run a repo's CI gates on this machine and post the `ci-ok` commit status.
+# Commands: run | post <sha> | push [git push args]. See README.md.
+set -euo pipefail
+
+CONTEXT="${CI_LOCAL_CONTEXT:-ci-ok}"
+WAIT_SECONDS="${CI_LOCAL_WAIT:-60}"
+
+die() { echo "ci-local: $*" >&2; exit 1; }
+
+git_dir() { git rev-parse --git-common-dir | { read -r d; (cd "$d" && pwd); }; }
+
+default_branch() {
+  if [ -n "${CI_LOCAL_BASE:-}" ]; then echo "$CI_LOCAL_BASE"; return; fi
+  local ref
+  ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  [ -n "$ref" ] && { echo "${ref#origin/}"; return; }
+  for b in develop main; do
+    git show-ref --verify --quiet "refs/remotes/origin/$b" && { echo "$b"; return; }
+  done
+  die "cannot work out the base branch; set CI_LOCAL_BASE"
+}
+
+repo_slug() {
+  local url
+  url=$(git remote get-url origin)
+  url=${url%.git}
+  url=${url#git@github.com:}
+  url=${url#https://github.com/}
+  echo "$url"
+}
+
+attestation_file() { echo "$(git_dir)/ci-local/$1.json"; }
+
+cmd_run() {
+  local base sha only_docs files started tmp status
+  base=$(default_branch)
+  git fetch --quiet origin "$base" || die "git fetch origin $base failed"
+  git merge-base --is-ancestor "origin/$base" HEAD \
+    || die "HEAD is behind origin/$base: rebase first (git rebase origin/$base)"
+  sha=$(git rev-parse HEAD)
+  files=$(git diff --name-only "origin/$base...HEAD")
+  only_docs=false
+  if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '\.md$'; then only_docs=true; fi
+
+  started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  if $only_docs; then
+    echo "ci-local: only .md files changed against origin/$base: skipping checks (docs-only)"
+    status=skipped-docs-only
+  else
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'" EXIT
+    git worktree add --detach --quiet "$tmp/wt" "$sha"
+    (
+      cd "$tmp/wt"
+      if [ "${CI_LOCAL_SKIP_INSTALL:-}" != 1 ]; then
+        if [ -f yarn.lock ]; then yarn install --frozen-lockfile
+        elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
+        fi
+      fi
+      npm run ci:local
+    ) || die "npm run ci:local failed for $sha"
+    status=passed
+  fi
+
+  local out
+  out=$(attestation_file "$sha")
+  mkdir -p "$(dirname "$out")"
+  printf '{"sha":"%s","base":"origin/%s","result":"%s","startedAt":"%s","finishedAt":"%s","host":"%s"}\n' \
+    "$sha" "$base" "$status" "$started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname -s)" > "$out"
+  echo "ci-local: $status $sha (attestation $out)"
+}
+
+cmd_post() {
+  local sha slug deadline desc
+  sha=$(git rev-parse --verify "${1:?usage: ci-local post <sha>}^{commit}")
+  [ -f "$(attestation_file "$sha")" ] || die "no attestation for $sha: run 'ci-local run' first"
+  slug=$(repo_slug)
+  deadline=$(( $(date +%s) + WAIT_SECONDS ))
+  until gh api "repos/$slug/commits/$sha" --silent 2>/dev/null; do
+    [ "$(date +%s)" -lt "$deadline" ] || die "$sha did not reach $slug within ${WAIT_SECONDS}s"
+    sleep 2
+  done
+  desc="ci-local on $(hostname -s)"
+  grep -q 'skipped-docs-only' "$(attestation_file "$sha")" && desc="docs-only (ci-local)"
+  gh api -X POST "repos/$slug/statuses/$sha" \
+    -f state=success -f context="$CONTEXT" -f description="$desc" --silent
+  echo "ci-local: posted $CONTEXT on $sha"
+}
+
+cmd_push() {
+  cmd_run
+  git push "$@"
+  cmd_post "$(git rev-parse HEAD)"
+}
+
+case "${1:-}" in
+  run) cmd_run ;;
+  post) shift; cmd_post "$@" ;;
+  push) shift; cmd_push "$@" ;;
+  *) echo "usage: ci-local run | post <sha> | push [git push args]" >&2; exit 2 ;;
+esac
