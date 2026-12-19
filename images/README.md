@@ -44,7 +44,10 @@ What one run does:
    from the `agrippa-gitops-dispatch` GitHub App (Actions write there, no code
    access; client ID in the org variable `GITOPS_DISPATCH_APP_CLIENT_ID`). With
    only the older `dispatch-token`, sends `repository_dispatch` `image-built`
-   instead, which needs Contents write. With neither, it logs a notice.
+   instead, which needs Contents write. With neither, it logs a notice. Both
+   carry `commit`, the full 40-character `github.sha`; the bump pull request writes
+   it into `images.yaml` as the pin's `source` next to the digest. (`source` in
+   the dispatch stays the build run's URL.)
 5. **Build event.** Posts `ops.build.completed` to node-service-ops (see
    [below](#build-event-opsbuildcompleted)), even when an earlier step failed
    or the run was cancelled.
