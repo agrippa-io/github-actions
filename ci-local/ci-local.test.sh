@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Tests for ci-local run: behind-base refusal, docs-only skip, full run, attestation.
+set -euo pipefail
+BIN="$(cd "$(dirname "$0")" && pwd)/ci-local"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+fail() { echo "FAIL: $*"; exit 1; }
+
+git init -q --bare -b main "$T/origin.git"
+git clone -q "$T/origin.git" "$T/work" 2>/dev/null
+cd "$T/work"; git checkout -q -b main
+echo "{\"scripts\":{\"ci:local\":\"echo ran > $T/ran.txt\"}}" > package.json
+echo a > a.txt; git add .; git commit -qm init; git push -q origin main
+
+# 1. code change: runs ci:local, writes attestation
+git checkout -q -b feat; echo b >> a.txt; git commit -qam code
+"$BIN" run >/dev/null
+[ -f "$T/ran.txt" ] || fail "ci:local did not run"
+sha=$(git rev-parse HEAD)
+grep -q '"result":"passed"' ".git/ci-local/$sha.json" || fail "attestation missing"
+
+# 2. docs-only: skipped
+rm "$T/ran.txt"; echo x > r.md; git add .; git reset -q; git checkout -q main; git checkout -q -b docs
+echo d > d.md; git add .; git commit -qm docs
+"$BIN" run >/dev/null
+[ ! -f "$T/ran.txt" ] || fail "docs-only should skip"
+grep -q skipped-docs-only ".git/ci-local/$(git rev-parse HEAD).json" || fail "docs attestation"
+
+# 3. behind base: refused
+git checkout -q main; echo m > m.txt; git add .; git commit -qm m; git push -q origin main
+git checkout -q feat
+if "$BIN" run >/dev/null 2>&1; then fail "should refuse when behind"; fi
+
+# 4. failing ci:local: no attestation
+git rebase -q main
+echo '{"scripts":{"ci:local":"exit 1"}}' > package.json; git commit -qam bad
+if "$BIN" run >/dev/null 2>&1; then fail "should fail"; fi
+[ ! -f ".git/ci-local/$(git rev-parse HEAD).json" ] || fail "no attestation on failure"
+
+# 5. post without attestation refused
+if "$BIN" post HEAD >/dev/null 2>&1; then fail "post needs attestation"; fi
+echo "ci-local tests passed"
