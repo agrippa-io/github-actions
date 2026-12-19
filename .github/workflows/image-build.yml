@@ -16,7 +16,7 @@ name: image-build
 #      too, so the digest is identical in both registries.
 #   4. Dispatch `image-built` to agrippa-stack, whose `gitops-bump` workflow
 #      pins the digest in deploy/envs/e2e/images.yaml by pull request. Without
-#      a `dispatch-token` (or a `workload`) this step only logs a notice.
+#      a dispatch credential (or a `workload`) this step only logs a notice.
 #   5. Post `ops.build.completed` to node-service-ops (ops-signals-1 2.3): the
 #      repository, commit, digest, this job's result, the migration class
 #      (the `migration-class` input, else computed from `migrations-dir`) and
@@ -55,7 +55,14 @@ name: image-build
 #         push: ${{ github.event_name == 'push' }}
 #         workload: gateway  # registry.json name in agrippa-stack
 #       secrets:
-#         dispatch-token: ${{ secrets.GITOPS_DISPATCH_TOKEN }}
+#         dispatch-app-private-key: ${{ secrets.GITOPS_DISPATCH_APP_PRIVATE_KEY }}
+#
+# Dispatch credential: `dispatch-app-private-key` is the key of the GitHub App
+# agrippa-gitops-dispatch (client ID: org variable GITOPS_DISPATCH_APP_CLIENT_ID).
+# The app has only Actions write on agrippa-stack, so the job starts
+# `dispatch-workflow` there with a token that cannot read or push code. The older
+# `dispatch-token` sends a repository_dispatch instead, which needs Contents
+# write; it is used only when the app key or the variable is missing.
 #
 # ECR mirror (agrippa-stack deploy/registries.yaml `mirrors`, DC-4 4.4.1): off
 # unless `ecr-mirror` or the org variable AGRIPPA_ECR_MIRROR names the ECR
@@ -165,8 +172,13 @@ on:
         required: false
         type: string
         default: agrippa-io/agrippa-stack
+      dispatch-workflow:
+        description: 'Workflow file in `dispatch-repository` started with the app key (workflow_dispatch on its default branch; inputs workload, digest, tag, source).'
+        required: false
+        type: string
+        default: gitops-bump.yml
       dispatch-event:
-        description: repository_dispatch event type.
+        description: repository_dispatch event type (only with `dispatch-token`).
         required: false
         type: string
         default: image-built
@@ -222,8 +234,11 @@ on:
       buildkit-secret-2-value:
         description: 'Value of the second BuildKit secret. Required when `buildkit-secret-2-name` is set.'
         required: false
+      dispatch-app-private-key:
+        description: 'Private key of the GitHub App that may start workflows in `dispatch-repository` (Actions write there). Needs the variable GITOPS_DISPATCH_APP_CLIENT_ID.'
+        required: false
       dispatch-token:
-        description: 'Token allowed to dispatch to `dispatch-repository` (contents write there). Absent → the dispatch is skipped.'
+        description: 'Older alternative to `dispatch-app-private-key`: a token with contents write on `dispatch-repository`. Both absent → the dispatch is skipped.'
         required: false
       npm-token:
         description: 'npm read token for the private @agrippa-io scope, to install node-devkit for `migrations-dir`. Absent: `buildkit-secret-value` is tried.'
@@ -560,29 +575,68 @@ jobs:
           done
 
       # 4. Hand the digest to GitOps (agrippa-stack gitops-bump).
-      - name: Dispatch ${{ inputs.dispatch-event }} to ${{ inputs.dispatch-repository }}
+      - name: Dispatch credential
+        id: dispatch
         if: inputs.push && inputs.workload != ''
         env:
-          GH_TOKEN: ${{ secrets.dispatch-token }}
+          HAS_KEY: ${{ secrets.dispatch-app-private-key != '' }}
+          CLIENT_ID: ${{ vars.GITOPS_DISPATCH_APP_CLIENT_ID }}
           REPO: ${{ inputs.dispatch-repository }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_KEY" = true ] && [ -n "$CLIENT_ID" ]; then app=true; else app=false; fi
+          { echo "app=$app"; echo "owner=${REPO%%/*}"; echo "repo=${REPO#*/}"; } >> "$GITHUB_OUTPUT"
+      - name: Dispatch token (GitHub App, Actions write only)
+        id: dispatch-app
+        if: steps.dispatch.outputs.app == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.GITOPS_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.dispatch-app-private-key }}
+          owner: ${{ steps.dispatch.outputs.owner }}
+          repositories: ${{ steps.dispatch.outputs.repo }}
+          permission-actions: write
+      - name: Dispatch the digest to ${{ inputs.dispatch-repository }}
+        if: inputs.push && inputs.workload != ''
+        env:
+          APP_TOKEN: ${{ steps.dispatch-app.outputs.token }}
+          TOKEN: ${{ secrets.dispatch-token }}
+          REPO: ${{ inputs.dispatch-repository }}
+          WORKFLOW: ${{ inputs.dispatch-workflow }}
           EVENT: ${{ inputs.dispatch-event }}
           WORKLOAD: ${{ inputs.workload }}
           DIGEST: ${{ steps.push.outputs.digest }}
           TAG: ${{ steps.meta.outputs.tag }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The full 40-character commit the image was built from: gitops-bump
+          # writes it as `source` next to the digest (deploy-kit-1 6.1).
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::No dispatch-token: not dispatching $EVENT for $WORKLOAD ($DIGEST) to $REPO."
-            exit 0
+          if [ -n "$APP_TOKEN" ]; then
+            export GH_TOKEN="$APP_TOKEN"
+            ref="$(gh api "repos/$REPO" --jq .default_branch)"
+            gh api "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" \
+              -f "ref=$ref" \
+              -f "inputs[workload]=$WORKLOAD" \
+              -f "inputs[digest]=$DIGEST" \
+              -f "inputs[tag]=$TAG" \
+              -f "inputs[source]=$SOURCE" \
+              -f "inputs[commit]=$COMMIT"
+            echo "Started $WORKFLOW in $REPO: $WORKLOAD $DIGEST ($TAG)"
+          elif [ -n "$TOKEN" ]; then
+            export GH_TOKEN="$TOKEN"
+            gh api "repos/$REPO/dispatches" \
+              -f "event_type=$EVENT" \
+              -f "client_payload[workload]=$WORKLOAD" \
+              -f "client_payload[digest]=$DIGEST" \
+              -f "client_payload[tag]=$TAG" \
+              -f "client_payload[source]=$SOURCE" \
+              -f "client_payload[commit]=$COMMIT"
+            echo "Dispatched $EVENT to $REPO: $WORKLOAD $DIGEST ($TAG)"
+          else
+            echo "::notice::No dispatch credential: not dispatching $WORKLOAD ($DIGEST) to $REPO."
           fi
-          gh api "repos/$REPO/dispatches" \
-            -f "event_type=$EVENT" \
-            -f "client_payload[workload]=$WORKLOAD" \
-            -f "client_payload[digest]=$DIGEST" \
-            -f "client_payload[tag]=$TAG" \
-            -f "client_payload[source]=$SOURCE"
-          echo "Dispatched $EVENT to $REPO: $WORKLOAD $DIGEST ($TAG)"
 
       # 5. Tell node-service-ops the build finished (ops.build.completed). Runs
       #    whatever happened above, so a failed or cancelled build is recorded

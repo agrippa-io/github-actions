@@ -206,5 +206,32 @@ run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=spec-only DOCS_REF_NAME=main && [ "$(o
   && pass "no package.json: version from info.version" || fail "info.version default"
 if run_args DOCS_TOKEN=good-token DOCS_SOURCE_KEY=gql-nover DOCS_REF_NAME=main -- --graphql schema.graphql; then fail "graphql with no version should fail"; else grep -q "version is required" "$WORK/stderr" && pass "no package.json, GraphQL: version required" || fail "graphql version message"; fi
 
+# Notify (language-repositories-0 3.3): repository_dispatch to the listed repos on a new version.
+NOTIFY="DOCS_NOTIFY_API=http://127.0.0.1:$PORT"
+echo '{"name":"@agrippa-io/node-notify","version":"7.0.0"}' > package.json
+run DOCS_TOKEN=good-token DOCS_REF_NAME=main "$NOTIFY" DOCS_NOTIFY_TOKEN=gh-token DOCS_NOTIFY_REPOS="acme/sdk-a, acme/sdk-b" \
+  && [ "$(output outcome)" = created ] \
+  && [ "$(grep -c '"dispatch"' "$LOG")" = 2 ] \
+  && grep '"dispatch"' "$LOG" | head -1 | jq -e '.path == "/repos/acme/sdk-a/dispatches" and .auth == "Bearer gh-token" and .dispatch.event_type == "docs-version-published" and .dispatch.client_payload == {source: "node-notify", version: "7.0.0"}' > /dev/null \
+  && pass "created: dispatch sent to each repo with source and version" || fail "notify created"
+
+before=$(grep -c '"dispatch"' "$LOG")
+run DOCS_TOKEN=good-token DOCS_REF_NAME=main "$NOTIFY" DOCS_NOTIFY_TOKEN=gh-token DOCS_NOTIFY_REPOS=acme/sdk-a && [ "$(output outcome)" = unchanged ] \
+  && [ "$(grep -c '"dispatch"' "$LOG")" = "$before" ] && pass "unchanged (200): nothing dispatched" || fail "notify unchanged"
+
+run DOCS_TOKEN=good-token DOCS_VERSION=7.1.0 "$NOTIFY" DOCS_NOTIFY_TOKEN=gh-token DOCS_NOTIFY_REPOS="acme/missing acme/sdk-c" \
+  && [ "$(output outcome)" = created ] && grep -q "dispatch to acme/missing answered 404" "$WORK/stdout" \
+  && grep -q "sent docs-version-published for node-notify@7.1.0 to acme/sdk-c" "$WORK/stdout" \
+  && pass "a failed dispatch warns, the rest still go, the step passes" || fail "notify failure"
+
+before=$(grep -c '"dispatch"' "$LOG")
+run DOCS_TOKEN=good-token DOCS_VERSION=7.2.0 "$NOTIFY" DOCS_NOTIFY_REPOS=acme/sdk-a && [ "$(output outcome)" = created ] \
+  && grep -q "notify-token is empty" "$WORK/stdout" && [ "$(grep -c '"dispatch"' "$LOG")" = "$before" ] \
+  && pass "notify-repos without a token: warning, nothing sent" || fail "notify no token"
+
+run DOCS_TOKEN=good-token DOCS_VERSION=7.3.0 "$NOTIFY" DOCS_NOTIFY_TOKEN=gh-token && [ "$(grep -c '"dispatch"' "$LOG")" = "$before" ] \
+  && pass "no notify-repos: nothing sent" || fail "notify unset"
+rm package.json
+
 echo
 [ "$fails" -eq 0 ] && echo "publish-docs: all tests passed" || { echo "publish-docs: $fails failed"; exit 1; }

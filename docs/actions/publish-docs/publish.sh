@@ -29,6 +29,13 @@
 #                     Default: docs/recipes when it has any; `none` sends none
 #   DOCS_GIT_SHA      commit (default GITHUB_SHA)
 #   DOCS_REF_NAME     branch (default GITHUB_REF_NAME)
+#   DOCS_NOTIFY_REPOS  comma/space separated owner/repo list that gets a
+#                     repository_dispatch `docs-version-published` (client_payload
+#                     { source, version }) after a version is newly created (201), e.g.
+#                     the SDK repos, whose `sync` regenerates on it (language-repositories-0 3.3).
+#                     A failed dispatch warns; it never fails the publish
+#   DOCS_NOTIFY_TOKEN  token allowed to dispatch to those repos (contents: write)
+#   DOCS_NOTIFY_API    GitHub API base (default https://api.github.com; tests only)
 #   DOCS_DRY_RUN      true → print the request, send nothing
 # The same GraphQL settings and dry run also come as flags, for local use:
 #   publish.sh --graphql schema.graphql | --graphql-url http://localhost:4370/v1/graphql
@@ -262,6 +269,33 @@ if [ -z "$TOKEN" ]; then
 fi
 echo "::add-mask::$TOKEN"
 
+# notify: tell the listed repos a docs version exists. Best effort: the version
+# is already published, so a failure here is a warning, not a failed step.
+notify() {
+  local repos="${DOCS_NOTIFY_REPOS:-}" repo payload code
+  repos="${repos//,/ }"
+  [ -n "${repos// /}" ] || return 0
+  if [ -z "${DOCS_NOTIFY_TOKEN:-}" ]; then
+    echo "::warning::publish-docs: notify-repos is set but notify-token is empty; no repository_dispatch sent"
+    return 0
+  fi
+  echo "::add-mask::$DOCS_NOTIFY_TOKEN"
+  payload="$(jq -nc --arg source "$KEY" --arg version "$VERSION" \
+    '{ event_type: "docs-version-published", client_payload: { source: $source, version: $version } }')"
+  for repo in $repos; do
+    code="$(curl -sS -o "$TMP/dispatch.json" -w '%{http_code}' -X POST \
+      "${DOCS_NOTIFY_API:-https://api.github.com}/repos/$repo/dispatches" \
+      -H "Authorization: Bearer $DOCS_NOTIFY_TOKEN" -H 'Accept: application/vnd.github+json' \
+      -H 'X-GitHub-Api-Version: 2022-11-28' -H 'Content-Type: application/json' \
+      --data "$payload")" || code=000
+    if [ "$code" = 204 ]; then
+      echo "publish-docs: sent docs-version-published for $KEY@$VERSION to $repo"
+    else
+      echo "::warning::publish-docs: dispatch to $repo answered $code (the docs version is published; run that repo's sync by hand)"
+    fi
+  done
+}
+
 RESP="$TMP/response.json"
 STATUS="$(curl -sS -o "$RESP" -w '%{http_code}' -X PUT "$URL" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -269,7 +303,7 @@ STATUS="$(curl -sS -o "$RESP" -w '%{http_code}' -X PUT "$URL" \
 out status "$STATUS"
 
 case "$STATUS" in
-  201) echo "publish-docs: published $KEY@$VERSION${EVENTS:+ with events from $EVENTS}${RECIPES_DIR:+ and $RECIPE_COUNT recipe(s) from $RECIPES_DIR}"; out outcome created ;;
+  201) echo "publish-docs: published $KEY@$VERSION${EVENTS:+ with events from $EVENTS}${RECIPES_DIR:+ and $RECIPE_COUNT recipe(s) from $RECIPES_DIR}"; out outcome created; notify ;;
   200) echo "publish-docs: $KEY@$VERSION already published with the same content (no-op)"; out outcome unchanged ;;
   422) cat "$RESP" >&2; die "$KEY@$VERSION was refused: a recipe does not parse or references an operation that does not exist (see diagnostics above)" ;;
   409) cat "$RESP" >&2; die "$KEY@$VERSION is already published with different content or events (versions are immutable; bump the version)" ;;

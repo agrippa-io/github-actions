@@ -39,13 +39,15 @@ What one run does:
    certificate minted from the run's GitHub OIDC token (Fulcio) and logged in
    Rekor; no key exists to store or rotate. The signature is verified in the
    same step.
-4. **GitOps hand-off.** With a `workload` and a `dispatch-token`, sends
-   `repository_dispatch` `image-built` to `agrippa-io/agrippa-stack` with
-   `client_payload` `{workload, digest, tag, source}` (`source` = this run's
-   URL). agrippa-stack's `gitops-bump` workflow pins the digest in
-   `deploy/envs/e2e/images.yaml` by pull request. Without a token it logs a
-   notice and succeeds, so the workflow works before the token exists.
-
+4. **GitOps hand-off.** With a `workload` and `dispatch-app-private-key`, starts
+   `gitops-bump.yml` in `agrippa-io/agrippa-stack` with the digest, using a token
+   from the `agrippa-gitops-dispatch` GitHub App (Actions write there, no code
+   access; client ID in the org variable `GITOPS_DISPATCH_APP_CLIENT_ID`). With
+   only the older `dispatch-token`, sends `repository_dispatch` `image-built`
+   instead, which needs Contents write. With neither, it logs a notice. Both
+   carry `commit`, the full 40-character `github.sha`; the bump pull request writes
+   it into `images.yaml` as the pin's `source` next to the digest. (`source` in
+   the dispatch stays the build run's URL.)
 5. **Build event.** Posts `ops.build.completed` to node-service-ops (see
    [below](#build-event-opsbuildcompleted)), even when an earlier step failed
    or the run was cancelled.
@@ -191,7 +193,8 @@ for it in `extra-tags`.
 | `verify-identity-regexp` | this workflow's URL | Identity the fresh signature must carry |
 | `workload` | — | agrippa-stack `registry.json` workload name; empty skips the dispatch |
 | `dispatch-repository` | `agrippa-io/agrippa-stack` | Dispatch target |
-| `dispatch-event` | `image-built` | Dispatch event type |
+| `dispatch-workflow` | `gitops-bump.yml` | Workflow started with the app key |
+| `dispatch-event` | `image-built` | `repository_dispatch` event type (only with `dispatch-token`) |
 | `ecr-mirror` | `vars.AGRIPPA_ECR_MIRROR`, else none | ECR prefix to mirror to; `none` = off |
 | `ecr-region` | `vars.AGRIPPA_ECR_REGION`, else from `ecr-mirror` | AWS region of the mirror |
 | `ecr-role-arn` | `vars.AWS_ECR_ROLE_ARN` | IAM role assumed with GitHub OIDC to push (an ARN, not a secret) |
@@ -206,7 +209,8 @@ for it in `extra-tags`.
 | ------ | ----------- |
 | `buildkit-secret-value` | Value of the BuildKit secret (typically `NPM_TOKEN`) |
 | `buildkit-secret-2-value` | Value of the second BuildKit secret; required when `buildkit-secret-2-name` is set |
-| `dispatch-token` | Token with contents write on `dispatch-repository`; absent → no dispatch |
+| `dispatch-app-private-key` | Key of the GitHub App that may start workflows in `dispatch-repository` (Actions write) |
+| `dispatch-token` | Older alternative: a token with contents write on `dispatch-repository`; both absent → no dispatch |
 | `npm-token` | npm read token for `@agrippa-io`, to install node-devkit for `migrations-dir`; absent → `buildkit-secret-value` |
 
 | Output | Description |
@@ -248,7 +252,7 @@ jobs:
       migrations-dir: drizzle      # the migration class on ops.build.completed
     secrets:
       buildkit-secret-value: ${{ secrets.NPM_TOKEN }}
-      dispatch-token: ${{ secrets.GITOPS_DISPATCH_TOKEN }}
+      dispatch-app-private-key: ${{ secrets.GITOPS_DISPATCH_APP_PRIVATE_KEY }}
 ```
 
 ### Verifying a signature

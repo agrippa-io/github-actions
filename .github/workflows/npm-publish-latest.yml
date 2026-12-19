@@ -8,6 +8,11 @@ name: npm-publish-latest
 # release PR). No `npm version`, no parsing the merge subject, no
 # pushing back to the target branch.
 #
+# `working-directory` publishes a package that lives in a subfolder, and
+# `tag-prefix` names its tag `<prefix>vX.Y.Z` (e.g. `deploy-kit-v0.1.0`), so
+# several packages can release from one repo. `dry-run` runs `npm publish
+# --dry-run` and creates no release. Defaults keep the original behaviour.
+#
 # Creates a `vX.Y.Z` git tag remotely via repos.createRelease pinned to the
 # triggering commit, so the caller doesn't need `git push --tag` access to
 # a protected branch.
@@ -56,6 +61,21 @@ on:
         required: false
         type: string
         default: '^11.15.0'
+      working-directory:
+        description: Folder holding the package's `package.json`, relative to the repo root.
+        required: false
+        type: string
+        default: .
+      tag-prefix:
+        description: 'Prepended to the `vX.Y.Z` git tag (e.g. `deploy-kit-` gives `deploy-kit-v0.1.0`). Empty keeps `vX.Y.Z`.'
+        required: false
+        type: string
+        default: ''
+      dry-run:
+        description: 'Run `npm publish --dry-run`, create no stage, release or tag. The tag that would be created is still an output.'
+        required: false
+        type: boolean
+        default: false
       generate-release-notes:
         description: Have the GitHub Release API auto-generate notes from PRs since the previous tag.
         required: false
@@ -87,6 +107,9 @@ jobs:
       version: ${{ steps.read-version.outputs.version }}
       tag: ${{ steps.read-version.outputs.tag }}
       release-url: ${{ steps.release.outputs.release-url }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v4
 
@@ -96,14 +119,17 @@ jobs:
           node-version-file: ${{ inputs.node-version-file }}
           registry-url: ${{ inputs.registry-url }}
           npm-token: ${{ secrets.npm-token }}
+          working-directory: ${{ inputs.working-directory }}
 
       - id: read-version
         name: Read version from package.json
         shell: bash
+        env:
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_PREFIX}v${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Publishing version: ${VERSION}"
 
       - name: Check mode
@@ -116,8 +142,19 @@ jobs:
             *) echo "::error::mode must be 'publish' or 'stage' (got '$MODE')"; exit 1 ;;
           esac
 
+      - name: 'Dry run (npm publish --dry-run)'
+        if: inputs.dry-run
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
+          ACCESS: ${{ inputs.access }}
+          TAG: ${{ steps.read-version.outputs.tag }}
+        run: |
+          npm publish --dry-run --tag latest --access "$ACCESS"
+          echo "### Dry run: would publish with git tag \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install an npm CLI with trusted publishing and `npm stage`
-        if: vars.NPM_TRUSTED_PUBLISHING == 'true' || inputs.mode == 'stage'
+        if: ${{ !inputs.dry-run && (vars.NPM_TRUSTED_PUBLISHING == 'true' || inputs.mode == 'stage') }}
         shell: bash
         env:
           NPM_VERSION: ${{ inputs.npm-version }}
@@ -125,7 +162,7 @@ jobs:
 
       - id: trusted
         name: 'Publish to npm over OIDC (dist-tag: latest)'
-        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+        if: ${{ !inputs.dry-run && vars.NPM_TRUSTED_PUBLISHING == 'true' }}
         shell: bash
         env:
           ACCESS: ${{ inputs.access }}
@@ -141,13 +178,13 @@ jobs:
           fi
 
       - name: 'Publish to npm (dist-tag: latest)'
-        if: vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'publish'
+        if: ${{ !inputs.dry-run && vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'publish' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
         run: npm publish --tag latest --access ${{ inputs.access }}
 
       - name: 'Stage on npm (dist-tag: latest)'
-        if: steps.trusted.outputs.published == 'false' || (vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'stage')
+        if: ${{ !inputs.dry-run && (steps.trusted.outputs.published == 'false' || (vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'stage')) }}
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
@@ -172,6 +209,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - id: release
+        if: ${{ !inputs.dry-run }}
         uses: agrippa-io/github-actions/npm/actions/create-release-and-tag@v1
         with:
           tag: ${{ steps.read-version.outputs.tag }}

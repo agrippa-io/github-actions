@@ -44,6 +44,8 @@ no-op (200, success), different content under the same version fails (409).
 | `events` | `docs/events.json` when it exists | the service's event manifest (topics it produces / consumes); `none` sends none |
 | `recipes` | `docs/recipes` when it has `*.md` | directory of repo-authored recipes, sent as `recipes`; `none` sends none |
 | `working-directory` | `.` | where `package.json` and the spec live |
+| `notify-repos` | none | `owner/repo` list (comma or space separated) sent a `repository_dispatch` `docs-version-published` with `client_payload { source, version }` when a version is **newly created** (201; not on 200 or a dry run), e.g. the three SDK repos, whose `sync` regenerates on it. A failed dispatch warns and never fails the step |
+| `notify-token` | none | token that may dispatch to `notify-repos` (PAT or app token with `contents: write` on them; the job's `GITHUB_TOKEN` cannot reach other repos) |
 | `dry-run` | `false` | print the request, send nothing |
 
 | Output | Meaning |
@@ -184,6 +186,20 @@ pushes only:
       docs-client-secret: ${{ secrets.DOCS_PUBLISH_CLIENT_SECRET }}
 ```
 
+**Conditional upstream jobs.** If your `ci-ok` gate has skippable upstream jobs
+(jobs with their own `if:`), `ci-ok` itself must run `if: always()` to report. A
+job that `needs: ci-ok` is skipped whenever `ci-ok` was not run as a plain
+success path, so merges silently skip publishing. In that case give
+`publish-docs` the same guard:
+
+```yaml
+  publish-docs:
+    needs: ci-ok
+    if: ${{ always() && needs.ci-ok.result == 'success' && github.event_name == 'push' }}
+```
+
+(Seen in `react-docs` and `react-template`.)
+
 | Repo | `kind` | `format` | `spec-path` | `build-command` |
 | --- | --- | --- | --- | --- |
 | service (`node-*`) | `service` | `openapi` | `openapi.json` | `npm run openapi:generate` |
@@ -206,7 +222,9 @@ it, with a notice in the run. `true` always dry-runs; `false` fails when there
 is no URL. All of the action's inputs (`kind`, `format`, `spec-path`,
 `graphql`, `graphql-endpoint`, `graphql-document`, `events`, `recipes`, `source-key`, `name`,
 `version`, `doc-space-key` (default `platform`), `working-directory`) pass
-through, plus `install` (default `true`), `build-command`, `npm-scope`,
+through (with `notify-repos`, and the `notify-token` secret that lets it dispatch
+`docs-version-published` to those repos when a version is newly created, e.g.
+`agrippa-io/sdk-typescript agrippa-io/sdk-python agrippa-io/sdk-java`), plus `install` (default `true`), `build-command`, `npm-scope`,
 `node-version-file` and `package-manager`. Outputs: `outcome`, `version`.
 
 The workflow pins `publish-docs` and `setup-node-project` at its own release
