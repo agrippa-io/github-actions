@@ -1,0 +1,69 @@
+name: manifest-check
+
+# Reusable workflow: validate the caller's deploy.yaml (and optionally a
+# values overlay) with `deploy-kit check` from the published
+# @agrippa-io/deploy-kit package. Failures print one line per problem: file,
+# field path and the rule. Needs no secrets. Add the `manifest-check` job to
+# the caller's `ci-ok` needs list.
+#
+#   manifest-check:
+#     uses: agrippa-io/github-actions/.github/workflows/manifest-check.yml@v1
+
+on:
+  workflow_call:
+    inputs:
+      manifest:
+        description: Path to the deploy.yaml, or a directory holding one.
+        required: false
+        type: string
+        default: deploy.yaml
+      values:
+        description: Optional values overlay to check against the manifest.
+        required: false
+        type: string
+        default: ''
+      kit-version:
+        description: Version or dist-tag of @agrippa-io/deploy-kit to run.
+        required: false
+        type: string
+        default: latest
+      node-version:
+        description: Node version to run the check with.
+        required: false
+        type: string
+        default: '22'
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-check:
+    name: deploy-kit check
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: deploy-kit check
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+          VALUES: ${{ inputs.values }}
+          KIT_VERSION: ${{ inputs.kit-version }}
+        run: |
+          args=(check "$MANIFEST")
+          if [ -n "$VALUES" ]; then args+=(--values "$VALUES"); fi
+          # Problems go to stderr, one per line; surface each as an annotation.
+          set +e
+          npx --yes "@agrippa-io/deploy-kit@${KIT_VERSION}" "${args[@]}" 2> "$RUNNER_TEMP/problems.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/problems.txt" >&2
+          if [ "$code" -ne 0 ]; then
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=deploy-kit check::${line}"
+            done < "$RUNNER_TEMP/problems.txt"
+          fi
+          exit "$code"

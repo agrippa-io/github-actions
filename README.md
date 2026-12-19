@@ -31,6 +31,24 @@ case stays cheap. Within each group, the `actions/` subdirectory holds
 composite actions; reusable workflows (when added) live at
 `.github/workflows/` because GitHub requires that path.
 
+## manifest-check
+
+Reusable workflow `.github/workflows/manifest-check.yml`: runs
+`deploy-kit check` (from the published `@agrippa-io/deploy-kit`) on the
+caller's `deploy.yaml`. It prints one line per problem (file, field path, rule),
+annotates each, and needs no secrets. Add the job to the caller's `ci-ok`:
+
+```yaml
+manifest-check:
+  uses: agrippa-io/github-actions/.github/workflows/manifest-check.yml@v1
+  # with: { manifest: deploy.yaml, values: deploy/values-e2e.yaml, kit-version: latest }
+ci-ok:
+  needs: [lint, test, manifest-check]
+```
+
+Inputs: `manifest` (default `deploy.yaml`, or a directory), `values` (optional
+overlay), `kit-version` (default `latest`), `node-version` (default `22`).
+
 ## Versioning
 
 Consumers pin by git tag, never by branch. Cut a major-version tag (`v1`)

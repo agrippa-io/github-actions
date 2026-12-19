@@ -1,0 +1,32 @@
+name: test-manifest-check
+
+# Self-test for the reusable manifest-check workflow: a valid manifest passes,
+# and the CLI rejects an invalid one with the field path.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/manifest-check.yml
+      - .github/workflows/test-manifest-check.yml
+      - test/fixtures/manifest-check/**
+
+jobs:
+  valid:
+    uses: ./.github/workflows/manifest-check.yml
+    with:
+      manifest: test/fixtures/manifest-check/valid
+
+  invalid-is-rejected:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: an invalid manifest fails and names the field
+        run: |
+          set +e
+          out=$(npx --yes @agrippa-io/deploy-kit check test/fixtures/manifest-check/invalid 2>&1)
+          code=$?
+          echo "$out"
+          [ "$code" -eq 1 ] && echo "$out" | grep -q "port"
