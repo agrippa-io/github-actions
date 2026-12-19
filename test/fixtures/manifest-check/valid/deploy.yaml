@@ -1,0 +1,18 @@
+# A REST service behind the gateway at api.<base>/catalog/v1.
+version: 1
+name: catalog
+kind: service
+port: 4310
+probes:
+  liveness: /health
+  readiness: /ready
+routes:
+  - host: api
+    path: /catalog/v1
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+scaling: { min: 1, max: 4, cpu: 75 }
+secrets: [DATABASE_URL, SERVICE_TOKEN_SECRET]
+dependencies:
+  datastores: [postgres, kafka]
