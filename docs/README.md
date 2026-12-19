@@ -186,6 +186,20 @@ pushes only:
       docs-client-secret: ${{ secrets.DOCS_PUBLISH_CLIENT_SECRET }}
 ```
 
+**Conditional upstream jobs.** If your `ci-ok` gate has skippable upstream jobs
+(jobs with their own `if:`), `ci-ok` itself must run `if: always()` to report. A
+job that `needs: ci-ok` is skipped whenever `ci-ok` was not run as a plain
+success path, so merges silently skip publishing. In that case give
+`publish-docs` the same guard:
+
+```yaml
+  publish-docs:
+    needs: ci-ok
+    if: ${{ always() && needs.ci-ok.result == 'success' && github.event_name == 'push' }}
+```
+
+(Seen in `react-docs` and `react-template`.)
+
 | Repo | `kind` | `format` | `spec-path` | `build-command` |
 | --- | --- | --- | --- | --- |
 | service (`node-*`) | `service` | `openapi` | `openapi.json` | `npm run openapi:generate` |
