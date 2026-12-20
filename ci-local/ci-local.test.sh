@@ -61,3 +61,10 @@ rm -f "$T/ran.txt"
 GIT_DIR="$(pwd)/.git" GIT_INDEX_FILE="$(pwd)/.git/index" "$BIN" run >/dev/null || fail "git hook env leaked into ci:local"
 [ -f "$T/ran.txt" ] || fail "ci:local did not run under a hook env"
 echo "ok: hook env cleared"
+
+# 9. upload: an unreachable CI_SERVICE_URL must not fail run, and a passing run still attests
+git checkout -q main; git checkout -q -b upl; echo u >> a.txt
+echo '{"scripts":{"ci:local":"true"}}' > package.json; git add .; git commit -qm upl
+CI_SERVICE_URL=http://127.0.0.1:1 CI_SERVICE_KEY=k "$BIN" run >/dev/null 2>&1 || fail "upload failure must not fail run"
+[ -f ".git/ci-local/$(git rev-parse HEAD).json" ] || fail "attestation after failed upload"
+echo "ci-local upload tests passed"

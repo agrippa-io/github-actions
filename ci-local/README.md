@@ -16,7 +16,18 @@ ci-local push [args]  # run, then `git push [args]`, then post
 - **Attestation**: `.git/ci-local/<sha>.json` (sha, base, result `passed`/`skipped-docs-only`, times, host). `post` refuses without one.
 - Env: `CI_LOCAL_CONTEXT` (default `ci-ok`), `CI_LOCAL_WAIT` (seconds, default 60).
 
-Test: `bash ci-local/ci-local.test.sh`.
+## Upload to node-service-ci (local-ci-1 2.3)
+
+After the gates run (passed or failed), `ci-local run` posts a `ci-report/v1` to `$CI_SERVICE_URL/v1/runs`:
+repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the suites from
+`reports/{vitest,jest,playwright}.json` and `coverage/coverage-summary.json` in the worktree
+(node-devkit's Vitest preset writes them), job `ci-local`, source `local`.
+
+- Set `CI_SERVICE_URL` (e.g. `http://localhost:4470`) and `CI_SERVICE_KEY` (a `sak_` key with `ci:write`) or `CI_SERVICE_KEY_FILE`. Unset URL: no upload.
+- **Best effort:** no key, no `node`, service down, HTTP error or a 10 s timeout (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored; it never fails `run` or the push. Re-posting is safe (idempotent on repo, sha, source, job, attempt).
+- Docs-only runs have no checks and are not uploaded.
+
+Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs`.
 
 ## Repos without a `ci:local` script
 

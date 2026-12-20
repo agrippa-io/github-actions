@@ -51,6 +51,16 @@ run_gates() {
   fi
 }
 
+# Upload the run to node-service-ci when CI_SERVICE_URL is set. Best effort: whatever goes
+# wrong here (no node, service down, bad key) is reported and ignored, never fails the run.
+upload_run() {
+  [ -n "${CI_SERVICE_URL:-}" ] || return 0
+  local self
+  self=$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$0" 2>/dev/null) || return 0
+  node "$(dirname "$self")/upload.mjs" "$1" "$(repo_slug)" "$2" "$3" "$4" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname -s)" || true
+}
+
 cmd_run() {
   local base sha only_docs files started tmp status
   base=$(default_branch)
@@ -71,6 +81,7 @@ cmd_run() {
     # shellcheck disable=SC2064
     trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'" EXIT
     git worktree add --detach --quiet "$tmp/wt" "$sha"
+    local rc=0
     (
       cd "$tmp/wt"
       if [ "${CI_LOCAL_SKIP_INSTALL:-}" != 1 ]; then
@@ -79,7 +90,9 @@ cmd_run() {
         fi
       fi
       run_gates
-    ) || die "ci:local gates failed for $sha"
+    ) || rc=$?
+    upload_run "$tmp/wt" "$sha" "$([ "$rc" = 0 ] && echo passed || echo failed)" "$started"
+    [ "$rc" = 0 ] || die "ci:local gates failed for $sha"
     status=passed
   fi
 
