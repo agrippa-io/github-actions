@@ -59,6 +59,43 @@ and pushes to other branches, because the local runner (`ci-local`) posts
 `schedule` always run. Any other value (or unset) runs as before. The caller
 keeps its own `ci-ok` gate; see `epics/ci-cost-1`.
 
+## verify.yml (one-job CI gate)
+
+`verify.yml` is the cheap replacement for the per-gate `npm-lint` / `npm-test` /
+`npm-build` / `gitleaks` jobs (ci-cost-1 D7). One job checks out, sets up Node
+and installs once, then runs lint → typecheck → test (coverage) → build →
+gitleaks. Each step is a `package.json` script name (`lint-script`,
+`typecheck-script`, `test-script` = `test:coverage`, `build-script`); an empty
+name skips it, `gitleaks: false` skips the scan. `with-playwright`,
+`with-postgres` and `working-directory` behave as in `npm-test`.
+
+`with-docker: true` adds a second job, `verify-docker`, in parallel: it runs
+`docker-script` (default `test:int`) and `smoke-script` (default none) on a
+runner with Docker. It honours the same `CI_MODE` gate.
+
+It does not define `ci-ok` (a reusable-workflow check is named
+`<job> / <job>`, the ruleset needs the bare `ci-ok`), so the caller keeps a
+one-job aggregate that needs only `verify` (add `verify` and nothing else):
+
+```yaml
+jobs:
+  verify:
+    uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1
+    with: { npm-scope: '@agrippa-io', with-docker: true }
+    secrets: { npm-token: '${{ secrets.NPM_TOKEN }}' }
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [verify]
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - run: '[ "${{ needs.verify.result }}" = "success" ]'
+```
+
+When `with-docker` is true, `needs` and the check must also cover the
+`verify` job's inner jobs: both run inside the one `verify` call, so
+`needs.verify.result` already reflects both.
+
 ## Versioning
 
 Consumers pin by git tag, never by branch. Cut a major-version tag (`v1`)

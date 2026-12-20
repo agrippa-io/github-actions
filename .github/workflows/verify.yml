@@ -1,0 +1,227 @@
+name: verify
+
+# Reusable workflow (ci-cost-1 D7): the whole quality gate in ONE job. It
+# checks out, sets up Node and runs the install once, then runs
+# lint -> typecheck -> test (coverage) -> build -> gitleaks in order. The old
+# layout paid for a runner, a checkout and an `npm ci` per gate; this pays once.
+#
+# An optional second job (`with-docker`) runs the suites that need Docker
+# (`test:int`, a smoke script) on its own runner, in parallel with the first.
+#
+# It does NOT define `ci-ok`: a check from a reusable workflow is named
+# `<caller job> / <job>`, and the org ruleset requires the bare name `ci-ok`.
+# The caller keeps a one-job aggregate that needs only `verify`:
+#
+#   jobs:
+#     verify:
+#       uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1
+#       with:
+#         npm-scope: '@agrippa-io'
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#     ci-ok:
+#       name: ci-ok
+#       if: always()
+#       needs: [verify]
+#       runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+#       steps:
+#         - run: '[ "${{ needs.verify.result }}" = "success" ]'
+#
+# Every step is a package.json script name; an empty name skips that step.
+
+on:
+  workflow_call:
+    inputs:
+      npm-scope:
+        description: Private npm scope (e.g. `@agrippa-io`).
+        required: true
+        type: string
+      node-version-file:
+        description: Path to the file holding the Node version.
+        required: false
+        type: string
+        default: .nvmrc
+      registry-url:
+        description: npm registry URL for the scope.
+        required: false
+        type: string
+        default: https://registry.npmjs.org
+      package-manager:
+        description: '`auto` (detect yarn vs npm from the lockfile), `yarn`, or `npm`.'
+        required: false
+        type: string
+        default: auto
+      working-directory:
+        description: Folder holding the package, relative to the repo root.
+        required: false
+        type: string
+        default: .
+      lint-script:
+        description: package.json script for lint. Empty skips the step.
+        required: false
+        type: string
+        default: lint
+      typecheck-script:
+        description: package.json script for the type check. Empty skips the step.
+        required: false
+        type: string
+        default: typecheck
+      test-script:
+        description: package.json script for the tests with coverage (the coverage gate). Empty skips the step.
+        required: false
+        type: string
+        default: 'test:coverage'
+      build-script:
+        description: package.json script for the build. Empty skips the step.
+        required: false
+        type: string
+        default: build
+      gitleaks:
+        description: Scan the commits this run introduces for secrets (needs a full-history checkout).
+        required: false
+        type: boolean
+        default: true
+      with-playwright:
+        description: Install and cache Playwright Chromium before the tests (browser-test suites).
+        required: false
+        type: boolean
+        default: false
+      with-postgres:
+        description: Start a throwaway Postgres before the tests (exposes DATABASE_URL=postgres://ci:ci@localhost:5432/ci). Leave false for Testcontainers suites.
+        required: false
+        type: boolean
+        default: false
+      postgres-version:
+        description: Postgres image tag started when `with-postgres` is true.
+        required: false
+        type: string
+        default: '16-alpine'
+      with-docker:
+        description: Run the second, Docker-needing job (`docker-script` and `smoke-script`).
+        required: false
+        type: boolean
+        default: false
+      docker-script:
+        description: package.json script for the integration tests that need Docker (Testcontainers, compose). Empty skips it.
+        required: false
+        type: string
+        default: 'test:int'
+      smoke-script:
+        description: package.json script for a smoke test that needs Docker. Empty skips it.
+        required: false
+        type: string
+        default: ''
+    secrets:
+      npm-token:
+        description: NPM auth token used during install.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    # CI_MODE gate (ci-cost-1 D1/D6): in `local` mode PRs and develop pushes run
+    # nothing here; main, release/**, tags, manual and scheduled runs always run.
+    if: ${{ vars.CI_MODE != 'local' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks scans the commit range, so it needs the history.
+          fetch-depth: ${{ inputs.gitleaks && 0 || 1 }}
+
+      - id: setup
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          node-version-file: ${{ inputs.node-version-file }}
+          registry-url: ${{ inputs.registry-url }}
+          npm-token: ${{ secrets.npm-token }}
+          package-manager: ${{ inputs.package-manager }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - if: ${{ inputs.with-playwright }}
+        uses: agrippa-io/github-actions/npm/actions/playwright-cached-chromium@v1
+
+      - if: ${{ inputs.with-postgres }}
+        name: Start Postgres
+        shell: bash
+        run: |
+          docker run -d --name ci-postgres \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci \
+            -p 5432:5432 postgres:${{ inputs.postgres-version }}
+          for i in $(seq 1 30); do
+            docker exec ci-postgres pg_isready -U ci -d ci && break
+            echo "waiting for postgres ($i)..."; sleep 1
+          done
+          echo "DATABASE_URL=postgres://ci:ci@localhost:5432/ci" >> "$GITHUB_ENV"
+
+      - if: ${{ inputs.lint-script != '' }}
+        name: Lint
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.lint-script }}
+
+      - if: ${{ inputs.typecheck-script != '' }}
+        name: Typecheck
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.typecheck-script }}
+
+      - if: ${{ inputs.test-script != '' }}
+        name: Test (coverage)
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.test-script }}
+
+      - if: ${{ inputs.build-script != '' }}
+        name: Build
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.build-script }}
+
+      - if: ${{ inputs.gitleaks }}
+        uses: agrippa-io/github-actions/security/actions/gitleaks@v1
+
+  docker:
+    name: verify-docker
+    if: ${{ inputs.with-docker && (vars.CI_MODE != 'local' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          node-version-file: ${{ inputs.node-version-file }}
+          registry-url: ${{ inputs.registry-url }}
+          npm-token: ${{ secrets.npm-token }}
+          package-manager: ${{ inputs.package-manager }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - if: ${{ inputs.docker-script != '' }}
+        name: Integration tests (Docker)
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.docker-script }}
+
+      - if: ${{ inputs.smoke-script != '' }}
+        name: Smoke test
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.smoke-script }}
