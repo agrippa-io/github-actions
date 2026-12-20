@@ -53,3 +53,11 @@ printf 'echo pkg > %s/pkg.txt\n' "$T" > ci-local.sh; git add .; git commit -qm p
 "$BIN" run >/dev/null
 [ -f "$T/pkg.txt" ] || fail "fallback with package.json lacking ci:local"
 echo "ci-local tests passed"
+
+# 4. run from a hook: git's env (GIT_DIR, GIT_INDEX_FILE) must not reach ci:local
+git checkout -q main; git pull -q origin main 2>/dev/null || true; git checkout -q -b hookenv; echo h >> a.txt; git commit -qam hookenv
+echo "{\"scripts\":{\"ci:local\":\"env | grep -qE '^GIT_(DIR|INDEX_FILE|WORK_TREE)=' && exit 1 || echo ran > $T/ran.txt\"}}" > package.json; git commit -qam pkg
+rm -f "$T/ran.txt"
+GIT_DIR="$(pwd)/.git" GIT_INDEX_FILE="$(pwd)/.git/index" "$BIN" run >/dev/null || fail "git hook env leaked into ci:local"
+[ -f "$T/ran.txt" ] || fail "ci:local did not run under a hook env"
+echo "ok: hook env cleared"
