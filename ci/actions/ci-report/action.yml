@@ -1,0 +1,44 @@
+name: ci-report
+description: >
+  Convert the job's test reports (Vitest, Jest, Playwright JSON, istanbul coverage summary) to
+  ci-report/v1 and POST them to node-service-ci. Does nothing unless the service answers;
+  never fails the job. Add it as the last step with `if: always()`.
+inputs:
+  service-url:
+    description: Base URL of node-service-ci (usually `vars.CI_SERVICE_URL`). Empty means skip.
+    required: false
+    default: ''
+  service-key:
+    description: Bearer token for POST /v1/runs (usually `secrets.CI_SERVICE_KEY`).
+    required: false
+    default: ''
+  job:
+    description: Job name stored on the run.
+    required: false
+    default: ${{ github.job }}
+  suite:
+    description: unit, integration, e2e, load or other. Derived by the service when empty.
+    required: false
+    default: ''
+  status:
+    description: Job outcome (`job.status`: success, failure or cancelled).
+    required: false
+    default: ${{ job.status }}
+  working-directory:
+    description: Where reports/ and coverage/ are.
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - name: Post ci-report
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CI_SERVICE_URL: ${{ inputs.service-url }}
+        CI_SERVICE_KEY: ${{ inputs.service-key }}
+        CI_REPORT_JOB: ${{ inputs.job }}
+        CI_REPORT_SUITE: ${{ inputs.suite }}
+        CI_REPORT_STATUS: ${{ inputs.status }}
+        CI_REPORT_ACTION_PATH: ${{ github.action_path }}
+      run: node "$CI_REPORT_ACTION_PATH/post.mjs" || true

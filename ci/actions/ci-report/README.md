@@ -30,8 +30,29 @@ called `title [project]`.
 The counts (`passed`, `failed`, …) are not sent; the service derives them from the tests.
 Run, repo, sha, source, job and the rest of the body are the caller's to fill in.
 
+## The action
+
+`agrippa-io/github-actions/ci/actions/ci-report@v1` is a composite action: the last step of a
+job, with `if: always()`. It reads `reports/*.json` and `coverage/coverage-summary.json`,
+converts them, and POSTs a `source: github` report (repo, sha, PR, workflow, attempt, job
+status) to `<service-url>/v1/runs`. It first probes `<service-url>/health` (5 s) and does
+nothing if the service does not answer, so a runner that cannot reach the service (GitHub-hosted
+runners cannot reach a local one) skips silently. It never fails the job.
+
+```yaml
+- if: always()
+  uses: agrippa-io/github-actions/ci/actions/ci-report@v1
+  with:
+    service-url: ${{ vars.CI_SERVICE_URL }}
+    service-key: ${{ secrets.CI_SERVICE_KEY }}
+    suite: unit   # optional
+```
+
+Inputs: `service-url`, `service-key`, `job` (default the job id), `suite`, `status`
+(default `job.status`), `working-directory`. `CI_SERVICE_TIMEOUT_MS` overrides the 5 s timeout.
+
 ## Tests
 
-`node --test ci/actions/ci-report/test/convert.test.mjs`. The fixtures in `test/fixtures` are
+`node --test ci/actions/ci-report/test/*.test.mjs` (the poster's tests inject `fetch`). The fixtures in `test/fixtures` are
 real reports (the same tests run under Vitest, Jest and Playwright, with a failure, a skip
 and a todo), with machine paths rewritten.
