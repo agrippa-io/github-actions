@@ -154,6 +154,9 @@ permissions:
 jobs:
   publish:
     name: Publish docs
+    # CI_MODE gate (ci-cost-1 D1/D6): in `local` mode PRs and develop pushes run
+    # nothing here; main, release/**, tags, manual and scheduled runs always run.
+    if: ${{ vars.CI_MODE != 'local' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     outputs:
       outcome: ${{ steps.publish.outputs.outcome }}
