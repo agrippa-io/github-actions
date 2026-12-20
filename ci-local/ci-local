@@ -38,6 +38,19 @@ repo_slug() {
 
 attestation_file() { echo "$(git_dir)/ci-local/$1.json"; }
 
+# The repo's gates: `npm run ci:local` when package.json has that script, else the
+# ./ci-local.sh fallback (repos with no package.json, or none with a ci:local script).
+run_gates() {
+  if [ -f package.json ] && node -e 'process.exit(require("./package.json").scripts?.["ci:local"] ? 0 : 1)' 2>/dev/null; then
+    npm run ci:local
+  elif [ -f ci-local.sh ]; then
+    bash ci-local.sh
+  else
+    echo "ci-local: no ci:local npm script and no ci-local.sh in this repo" >&2
+    return 1
+  fi
+}
+
 cmd_run() {
   local base sha only_docs files started tmp status
   base=$(default_branch)
@@ -65,8 +78,8 @@ cmd_run() {
         elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
         fi
       fi
-      npm run ci:local
-    ) || die "npm run ci:local failed for $sha"
+      run_gates
+    ) || die "ci:local gates failed for $sha"
     status=passed
   fi
 
