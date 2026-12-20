@@ -109,7 +109,18 @@ jobs:
     needs: [verify]
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
-      - run: '[ "${{ needs.verify.result }}" = "success" ]'
+      - run: '[ "${{ needs.verify.result }}" = "success" ] || { [ "${{ needs.verify.result }}" = "skipped" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; }'
+```
+
+**Draft PRs are skipped** (ci-cost-1 4.2): both jobs carry
+`if: !github.event.pull_request.draft`, so a draft costs nothing. The caller
+must add `ready_for_review` to its trigger so marking the PR ready starts the
+run, and `ci-ok` accepts `skipped` only on a draft:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 ```
 
 When `with-docker` is true, `needs` and the check must also cover the
