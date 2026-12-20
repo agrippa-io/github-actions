@@ -39,4 +39,17 @@ if "$BIN" run >/dev/null 2>&1; then fail "should fail"; fi
 
 # 5. post without attestation refused
 if "$BIN" post HEAD >/dev/null 2>&1; then fail "post needs attestation"; fi
+# 6. no package.json: falls back to ci-local.sh; neither: fails
+git checkout -q main; git checkout -q -b shell
+git rm -q package.json; printf 'echo shell > %s/shell.txt\n' "$T" > ci-local.sh; git add .; git commit -qm sh
+"$BIN" run >/dev/null
+[ -f "$T/shell.txt" ] || fail "ci-local.sh did not run"
+git rm -q ci-local.sh; git commit -qm none
+if "$BIN" run >/dev/null 2>&1; then fail "no gates should fail"; fi
+
+# 7. package.json without a ci:local script: falls back to ci-local.sh
+git reset -q --hard HEAD~1; git rm -q ci-local.sh; echo '{"name":"x"}' > package.json
+printf 'echo pkg > %s/pkg.txt\n' "$T" > ci-local.sh; git add .; git commit -qm pkg
+"$BIN" run >/dev/null
+[ -f "$T/pkg.txt" ] || fail "fallback with package.json lacking ci:local"
 echo "ci-local tests passed"
