@@ -5,10 +5,10 @@ name: test-ci-report
 
 on:
   pull_request:
-    paths: ['ci/**', '.github/workflows/test-ci-report.yml']
+    paths: ['ci/**', 'ci-local/**', '.github/workflows/test-ci-report.yml']
   push:
     branches: [main]
-    paths: ['ci/**', '.github/workflows/test-ci-report.yml']
+    paths: ['ci/**', 'ci-local/**', '.github/workflows/test-ci-report.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,3 +24,4 @@ jobs:
         with:
           node-version: 22
       - run: node --test ci/actions/ci-report/test/convert.test.mjs
+      - run: node --test ci-local/upload.test.mjs
