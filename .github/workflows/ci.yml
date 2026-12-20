@@ -6,6 +6,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -21,6 +22,7 @@ jobs:
   # is exercised before it is tagged.
   gitleaks:
     name: gitleaks
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -34,4 +36,4 @@ jobs:
     needs: [gitleaks]
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
-      - run: '[ "${{ needs.gitleaks.result }}" = "success" ]'
+      - run: '[ "${{ needs.gitleaks.result }}" = "success" ] || { [ "${{ needs.gitleaks.result }}" = "skipped" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; }'
