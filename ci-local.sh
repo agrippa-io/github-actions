@@ -38,3 +38,4 @@ bash runbooks/actions/check-runbook-urls/test/run.sh
 step "ci-local"
 shellcheck ci-local/ci-local ci-local/ci-local.test.sh
 bash ci-local/ci-local.test.sh
+node --test ci/actions/ci-report/test/convert.test.mjs ci-local/upload.test.mjs
