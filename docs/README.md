@@ -65,7 +65,7 @@ on:
 
 jobs:
   publish-docs:
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.13.0

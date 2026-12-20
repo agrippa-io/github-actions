@@ -118,7 +118,7 @@ jobs:
 ```yaml
 name: release
 on:
-  push: { branches: [develop, 'release/**', main] }
+  push: { branches: ['release/**', main] }
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -384,7 +384,7 @@ version from `Chart.yaml` in a prior job and pass it to `gitflow-sync-back`):
 ```yaml
 name: release
 on:
-  push: { branches: [develop, 'release/**', main] }
+  push: { branches: ['release/**', main] }
 concurrency: { group: 'release-${{ github.ref }}', cancel-in-progress: false }
 
 jobs:
