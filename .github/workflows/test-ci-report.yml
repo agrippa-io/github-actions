@@ -1,0 +1,26 @@
+name: test-ci-report
+
+# Tests for ci/actions/ci-report (local-ci-1 2.1): the converters from Vitest, Jest and
+# Playwright JSON to ci-report/v1, against real report fixtures.
+
+on:
+  pull_request:
+    paths: ['ci/**', '.github/workflows/test-ci-report.yml']
+  push:
+    branches: [main]
+    paths: ['ci/**', '.github/workflows/test-ci-report.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ci-report
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test ci/actions/ci-report/test/convert.test.mjs

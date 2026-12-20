@@ -1,0 +1,279 @@
+{
+  "config": {
+    "configFile": "/work/p/playwright.config.ts",
+    "rootDir": "/work/p",
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/work/p/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/work/p",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json",
+        {
+          "outputFile": "../playwright.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.60.0",
+    "workers": 9,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "b.spec.ts",
+      "file": "b.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "top level",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-20T13:18:29.057Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "c828e4cb7db3be608cbc-ac32e5721c4213010ea2",
+          "file": "b.spec.ts",
+          "line": 2,
+          "column": 5
+        }
+      ],
+      "suites": [
+        {
+          "title": "outer",
+          "file": "b.spec.ts",
+          "line": 3,
+          "column": 6,
+          "specs": [
+            {
+              "title": "outer passes",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-20T13:18:29.092Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "c828e4cb7db3be608cbc-efe2b428d6e105c6563b",
+              "file": "b.spec.ts",
+              "line": 4,
+              "column": 7
+            }
+          ],
+          "suites": [
+            {
+              "title": "inner",
+              "file": "b.spec.ts",
+              "line": 5,
+              "column": 8,
+              "specs": [
+                {
+                  "title": "inner fails",
+                  "ok": false,
+                  "tags": [],
+                  "tests": [
+                    {
+                      "timeout": 30000,
+                      "annotations": [],
+                      "expectedStatus": "passed",
+                      "projectId": "",
+                      "projectName": "",
+                      "results": [
+                        {
+                          "workerIndex": 0,
+                          "parallelIndex": 0,
+                          "status": "failed",
+                          "duration": 1,
+                          "error": {
+                            "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m3\u001b[39m\nReceived: \u001b[31m2\u001b[39m",
+                            "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m3\u001b[39m\nReceived: \u001b[31m2\u001b[39m\n    at /work/p/b.spec.ts:6:53",
+                            "location": {
+                              "file": "/work/p/b.spec.ts",
+                              "column": 53,
+                              "line": 6
+                            },
+                            "snippet": "  4 |   test('outer passes', async () => { expect(1).toBe(1) })\n  5 |   test.describe('inner', () => {\n> 6 |     test('inner fails', async () => { expect(1 + 1).toBe(3) })\n    |                                                     ^\n  7 |     test.skip('inner skipped', async () => {})\n  8 |   })\n  9 | })"
+                          },
+                          "errors": [
+                            {
+                              "location": {
+                                "file": "/work/p/b.spec.ts",
+                                "column": 53,
+                                "line": 6
+                              },
+                              "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m3\u001b[39m\nReceived: \u001b[31m2\u001b[39m\n\n  4 |   test('outer passes', async () => { expect(1).toBe(1) })\n  5 |   test.describe('inner', () => {\n> 6 |     test('inner fails', async () => { expect(1 + 1).toBe(3) })\n    |                                                     ^\n  7 |     test.skip('inner skipped', async () => {})\n  8 |   })\n  9 | })\n    at /work/p/b.spec.ts:6:53"
+                            }
+                          ],
+                          "stdout": [],
+                          "stderr": [],
+                          "retry": 0,
+                          "startTime": "2026-12-20T13:18:29.104Z",
+                          "annotations": [],
+                          "attachments": [
+                            {
+                              "name": "error-context",
+                              "contentType": "text/markdown",
+                              "path": "/work/p/test-results/b-outer-inner-inner-fails/error-context.md"
+                            }
+                          ],
+                          "errorLocation": {
+                            "file": "/work/p/b.spec.ts",
+                            "column": 53,
+                            "line": 6
+                          }
+                        }
+                      ],
+                      "status": "unexpected"
+                    }
+                  ],
+                  "id": "c828e4cb7db3be608cbc-ced09683ce437990a807",
+                  "file": "b.spec.ts",
+                  "line": 6,
+                  "column": 9
+                },
+                {
+                  "title": "inner skipped",
+                  "ok": true,
+                  "tags": [],
+                  "tests": [
+                    {
+                      "timeout": 30000,
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "location": {
+                            "file": "/work/p/b.spec.ts",
+                            "line": 7,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "expectedStatus": "skipped",
+                      "projectId": "",
+                      "projectName": "",
+                      "results": [
+                        {
+                          "workerIndex": -1,
+                          "parallelIndex": -1,
+                          "status": "skipped",
+                          "duration": 0,
+                          "errors": [],
+                          "stdout": [],
+                          "stderr": [],
+                          "retry": 0,
+                          "startTime": "2026-12-20T13:18:29.197Z",
+                          "annotations": [
+                            {
+                              "type": "skip",
+                              "location": {
+                                "file": "/work/p/b.spec.ts",
+                                "line": 7,
+                                "column": 10
+                              }
+                            }
+                          ],
+                          "attachments": []
+                        }
+                      ],
+                      "status": "skipped"
+                    }
+                  ],
+                  "id": "c828e4cb7db3be608cbc-51217b4865f0024f77f8",
+                  "file": "b.spec.ts",
+                  "line": 7,
+                  "column": 10
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-20T13:18:28.188Z",
+    "duration": 1054.8370000000002,
+    "expected": 2,
+    "skipped": 1,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}
