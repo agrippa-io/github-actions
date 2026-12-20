@@ -49,6 +49,16 @@ ci-ok:
 Inputs: `manifest` (default `deploy.yaml`, or a directory), `values` (optional
 overlay), `kit-version` (default `latest`), `node-version` (default `22`).
 
+## CI_MODE gate
+
+The reusable `npm-lint`, `npm-test`, `npm-build`, `gitleaks`, `publish-docs`
+and `cost-inventory` workflows read the `CI_MODE` variable (org variable, repo
+variable overrides). When it is `local`, their job is skipped on pull requests
+and pushes to other branches, because the local runner (`ci-local`) posts
+`ci-ok`. Pushes to `main` and `release/**`, tags, `workflow_dispatch` and
+`schedule` always run. Any other value (or unset) runs as before. The caller
+keeps its own `ci-ok` gate; see `epics/ci-cost-1`.
+
 ## Versioning
 
 Consumers pin by git tag, never by branch. Cut a major-version tag (`v1`)
