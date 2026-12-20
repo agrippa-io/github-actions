@@ -6,6 +6,7 @@ set -euo pipefail
 # Run from a git hook, git exports GIT_DIR, GIT_INDEX_FILE and friends. Left set, the checks
 # (and any test that makes its own scratch repo) act on the pushing repo instead: one such run
 # set core.bare=true in agrippa-stack (2026-12-19). Clear them; git finds the repo from cwd.
+# shellcheck disable=SC2046 # one variable name per word is what unset needs
 unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
 
 CONTEXT="${CI_LOCAL_CONTEXT:-ci-ok}"
