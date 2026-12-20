@@ -103,7 +103,7 @@ contradict a step.
 ```yaml
 # .github/workflows/ci.yml
   runbook:
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: agrippa-io/github-actions/runbooks/actions/publish-runbook@v1.16.0
@@ -218,7 +218,7 @@ Output: `problems`, the number of missing or wrong entries.
 ```yaml
 # .github/workflows/ci.yml
   runbook-urls:
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: agrippa-io/github-actions/runbooks/actions/check-runbook-urls@v1.19.0

@@ -59,6 +59,26 @@ and pushes to other branches, because the local runner (`ci-local`) posts
 `schedule` always run. Any other value (or unset) runs as before. The caller
 keeps its own `ci-ok` gate; see `epics/ci-cost-1`.
 
+## Triggers: no duplicate push run (ci-cost-1 4.3)
+
+A caller's `ci.yml` runs the gate on `pull_request` only. A push to `develop`
+repeats what the PR just ran, so it gets no run: the nightly sweep covers
+`develop` and the local runner (`ci-local`) covers a push in the meantime.
+Keep `push` for `main` and `release/**` (the release path re-validates there).
+
+```yaml
+on:
+  pull_request:
+    branches: [develop, main, 'release/**']
+  push:
+    branches: [main, 'release/**']   # not develop
+```
+
+The side-effect workflows are the exception: `publish-docs`, the runbook
+publish and `cost-inventory` keep running on push to `develop` and `main`,
+because they publish what landed. They are light, so they run on
+`vars.RUNNER_SMALL` (falling back to `vars.RUNNER`, then `ubuntu-latest`).
+
 ## verify.yml (one-job CI gate)
 
 `verify.yml` is the cheap replacement for the per-gate `npm-lint` / `npm-test` /
