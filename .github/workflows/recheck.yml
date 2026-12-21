@@ -1,0 +1,82 @@
+name: recheck
+
+# Random re-check of a local `ci-ok` (ci-cost-1 D6, step 5.2). Reusable.
+#
+# SWITCHED OFF BY DEFAULT. The caller gates the job on a variable that is unset:
+#   if: ${{ vars.CI_RECHECK_RATE != '' }}
+# A job skipped by `if:` starts no runner, the draw included. Setting
+# CI_RECHECK_RATE (e.g. 0.1) switches it on and is the draw rate; step 5.5 does that.
+#
+# Trigger it on a push to the default branch, NOT on `pull_request: closed`
+# (ci-cost-1 3.1 accepts no pull_request runs on a runner):
+#
+#   on:
+#     push:
+#       branches: [develop]
+#   jobs:
+#     recheck:
+#       if: ${{ vars.CI_RECHECK_RATE != '' }}
+#       uses: agrippa-io/github-actions/.github/workflows/recheck.yml@v1
+#       with:
+#         npm-scope: '@agrippa-io'
+#         rate: ${{ vars.CI_RECHECK_RATE }}
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#
+# `draw` finds the merged PR of the pushed SHA, and only when its `ci-ok` is a local
+# commit status ("local · ...") draws against `rate`. If picked, `verify` runs the
+# full gate on that SHA (`force: true` beats `CI_MODE=local`). Red results are
+# reported by step 5.3.
+
+on:
+  workflow_call:
+    inputs:
+      npm-scope:
+        description: Private npm scope (e.g. `@agrippa-io`).
+        required: true
+        type: string
+      rate:
+        description: Draw rate in (0, 1], the caller's vars.CI_RECHECK_RATE. Empty = off.
+        required: false
+        type: string
+        default: ''
+    secrets:
+      npm-token:
+        description: NPM auth token used during install.
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  draw:
+    name: draw
+    if: ${{ inputs.rate != '' }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    outputs:
+      picked: ${{ steps.draw.outputs.picked }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: agrippa-io/github-actions
+          ref: v1
+          path: .github-actions
+          sparse-checkout: ci/recheck
+      - id: draw
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RECHECK_RATE: ${{ inputs.rate }}
+        run: node .github-actions/ci/recheck/recheck.mjs
+
+  verify:
+    name: verify
+    needs: [draw]
+    if: ${{ needs.draw.outputs.picked == 'true' }}
+    uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      force: true
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
