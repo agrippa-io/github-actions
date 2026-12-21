@@ -112,6 +112,15 @@ jobs:
       - run: '[ "${{ needs.verify.result }}" = "success" ] || { [ "${{ needs.verify.result }}" = "skipped" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; }'
 ```
 
+**Random re-check** (ci-cost-1 5.2, `recheck.yml`): on a push to the default branch, a
+`draw` job finds the merged PR and, only when its `ci-ok` is a local commit status,
+draws against `rate`; if picked it runs `verify.yml` on that SHA (`force: true` beats
+`CI_MODE=local`). It is **off while `vars.CI_RECHECK_RATE` is unset**: the caller's
+`if: ${{ vars.CI_RECHECK_RATE != '' }}` skips the job, so no runner starts, the draw
+included. Setting it (e.g. `0.1`) switches it on; that is step 5.5's job. Callers need
+the `v1` tag moved first. Header of `recheck.yml` has the caller snippet; the draw
+logic is `ci/recheck/recheck.mjs`, tested by `ci/recheck/recheck.test.mjs`.
+
 **Test history** (local-ci-1): the last step of `verify` is the `ci-report`
 action, run with `if: always()` when `vars.CI_SERVICE_URL` is set. It posts the
 JSON reports in `reports/` and `coverage/coverage-summary.json` to
