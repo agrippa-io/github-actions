@@ -51,6 +51,13 @@ runners cannot reach a local one) skips silently. It never fails the job.
 Inputs: `service-url`, `service-key`, `job` (default the job id), `suite`, `status`
 (default `job.status`), `working-directory`. `CI_SERVICE_TIMEOUT_MS` overrides the 5 s timeout.
 
+## Suites (portal-nav-1 2.6)
+
+`suite` is one of `unit`, `integration`, `e2e`, `load`, `other`; the portal's Testing pages filter on it.
+Cypress/Playwright e2e jobs pass `suite: e2e`; k6 load jobs pass `suite: load` (k6 writes no report the
+converter reads, so such a run posts status and timing only). Locally, `CI_REPORT_SUITE=e2e` (or `load`)
+before `ci-local run` does the same (see `ci-local/README.md`).
+
 ## Tests
 
 `node --test ci/actions/ci-report/test/*.test.mjs` (the poster's tests inject `fetch`). The fixtures in `test/fixtures` are

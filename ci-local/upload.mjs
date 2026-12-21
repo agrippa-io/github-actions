@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
+const SUITES = ['unit', 'integration', 'e2e', 'load', 'other']
 const REPORTS = ['reports/vitest.json', 'reports/jest.json', 'reports/playwright.json']
 
 const readKey = (env) => {
@@ -19,7 +20,7 @@ const git = (cwd, ...args) => {
   try { return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim() } catch { return undefined }
 }
 
-export const buildReport = async ({ dir, repo, sha, status, startedAt, finishedAt, host }) => {
+export const buildReport = async ({ dir, repo, sha, status, startedAt, finishedAt, host, suite }) => {
   const { convertSuites, convertCoverageSummary } = await import(join(here, '../ci/actions/ci-report/convert/index.mjs'))
   const suites = []
   for (const rel of REPORTS) {
@@ -44,6 +45,7 @@ export const buildReport = async ({ dir, repo, sha, status, startedAt, finishedA
     commit: { message, author, committedAt },
     source: 'local',
     job: 'ci-local',
+    ...(SUITES.includes(suite) ? { suite } : {}),
     host,
     status,
     startedAt,
@@ -59,7 +61,7 @@ export const upload = async (args, env = process.env, fetchImpl = fetch) => {
   const key = readKey(env)
   if (!key) { console.error('ci-local: upload skipped: CI_SERVICE_URL set but no CI_SERVICE_KEY'); return 'skipped' }
   try {
-    const body = await buildReport(args)
+    const body = await buildReport({ ...args, suite: args.suite ?? env.CI_REPORT_SUITE })
     const res = await fetchImpl(`${url.replace(/\/$/, '')}/v1/runs`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
