@@ -19,6 +19,7 @@ permissions:
 jobs:
   unit:
     name: sdk-release-plan unit
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +37,7 @@ jobs:
 
   live:
     name: sdk-release-plan live
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4

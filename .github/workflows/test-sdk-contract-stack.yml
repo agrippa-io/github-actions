@@ -17,6 +17,7 @@ permissions:
 jobs:
   test:
     name: sdk-contract-stack
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
