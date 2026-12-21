@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseRate, isLocalCiOk, draw, decide, lookup, main } from './recheck.mjs'
 
-const local = [{ context: 'ci-ok', state: 'success', description: 'local · lint test · 4m12s · host' }]
+const local = [{ context: 'ci-ok', state: 'success', description: 'ci-local on host' }]
 
 test('parseRate: unset is off, junk is never, above 1 is clamped', () => {
   assert.equal(parseRate(undefined), null)
@@ -15,11 +15,11 @@ test('parseRate: unset is off, junk is never, above 1 is clamped', () => {
   assert.equal(parseRate('5'), 1)
 })
 
-test('isLocalCiOk: only a successful ci-ok whose description starts with local', () => {
+test('isLocalCiOk: only a successful ci-ok whose description starts with local or ci-local', () => {
   assert.equal(isLocalCiOk(local), true)
   assert.equal(isLocalCiOk([{ context: 'ci-ok', state: 'success', description: 'Local run' }]), true)
   assert.equal(isLocalCiOk([{ context: 'ci-ok', state: 'success', description: 'localhost-ish' }]), false)
-  assert.equal(isLocalCiOk([{ context: 'ci-ok', state: 'failure', description: 'local · x' }]), false)
+  assert.equal(isLocalCiOk([{ context: 'ci-ok', state: 'failure', description: 'ci-local on x' }]), false)
   assert.equal(isLocalCiOk([{ context: 'other', state: 'success', description: 'local' }]), false)
   assert.equal(isLocalCiOk([]), false)
   assert.equal(isLocalCiOk(undefined), false)

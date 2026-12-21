@@ -1,6 +1,6 @@
 // Random re-check of a local `ci-ok` (ci-cost-1 D6, step 5.2).
 // On a push to a default branch: find the merged PR, see whether its `ci-ok` came
-// from the local runner (a commit status whose description starts with "local"),
+// from the local runner (a commit status whose description starts with "local" or "ci-local" (ci-local posts "ci-local on <host>")),
 // and if so draw against CI_RECHECK_RATE. Prints `picked=true|false` and `reason=...`
 // lines for $GITHUB_OUTPUT. Never throws: a lookup failure means "not picked".
 import { execFileSync } from 'node:child_process'
@@ -18,7 +18,7 @@ export const parseRate = (raw) => {
 // Statuses come newest first from the API; the latest `ci-ok` decides.
 export const isLocalCiOk = (statuses, context = 'ci-ok') => {
   const s = (statuses ?? []).find((x) => x.context === context)
-  return Boolean(s) && s.state === 'success' && /^local\b/i.test(s.description ?? '')
+  return Boolean(s) && s.state === 'success' && /^(ci-)?local\b/i.test(s.description ?? '')
 }
 
 export const draw = (rate, rand = Math.random) => rate !== null && rate > 0 && rand() < rate
