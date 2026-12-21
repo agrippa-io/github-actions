@@ -24,6 +24,7 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 (node-devkit's Vitest preset writes them), job `ci-local`, source `local`.
 
 - Set `CI_SERVICE_URL` (e.g. `http://localhost:4470`) and `CI_SERVICE_KEY` (a `sak_` key with `ci:write`) or `CI_SERVICE_KEY_FILE`. Unset URL: no upload.
+- `CI_REPORT_SUITE` (`unit`, `integration`, `e2e`, `load` or `other`) is sent as the run's `suite`; unset or invalid, the service derives it from the job name.
 - **Best effort:** no key, no `node`, service down, HTTP error or a 10 s timeout (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored; it never fails `run` or the push. Re-posting is safe (idempotent on repo, sha, source, job, attempt).
 - Docs-only runs have no checks and are not uploaded.
 

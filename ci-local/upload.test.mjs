@@ -60,3 +60,19 @@ test('skips without a URL or key, and never throws on HTTP 500 or a dead port', 
   assert.equal(await upload(a, { CI_SERVICE_URL: url, CI_SERVICE_KEY: 'k' }), 'failed')
   s.close()
 })
+
+test('sends a valid suite and drops an invalid one', async () => {
+  const { d, sha } = repoDir()
+  const base = { dir: d, repo: 'o/r', sha, status: 'passed', startedAt: 'a', finishedAt: 'b', host: 'h' }
+  assert.equal((await buildReport({ ...base, suite: 'e2e' })).suite, 'e2e')
+  assert.equal('suite' in (await buildReport({ ...base, suite: 'bogus' })), false)
+  assert.equal('suite' in (await buildReport(base)), false)
+})
+
+test('upload takes the suite from CI_REPORT_SUITE', async () => {
+  const { d, sha } = repoDir()
+  const { s, seen, url } = await serve(201)
+  await upload({ dir: d, repo: 'o/r', sha, status: 'passed', startedAt: 'a', finishedAt: 'b', host: 'h' }, { CI_SERVICE_URL: url, CI_SERVICE_KEY: 'k', CI_REPORT_SUITE: 'load' })
+  s.close()
+  assert.equal(seen[0].body.suite, 'load')
+})
