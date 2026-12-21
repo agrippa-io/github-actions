@@ -47,7 +47,7 @@ jobs:
               echo "::error file=$f::$err"
               fail=1
             fi
-          done < <(find .github npm aws docs security cost runbooks -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+          done < <(find .github ci npm aws docs security cost runbooks -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
           if [ "$fail" -ne 0 ]; then
             echo "One or more YAML files failed to parse (see annotations above)."
             exit 1

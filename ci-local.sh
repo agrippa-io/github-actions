@@ -19,7 +19,7 @@ while IFS= read -r f; do
   if ! err=$(ruby -ryaml -e 'begin; YAML.load_stream(File.read(ARGV[0])); rescue => e; STDERR.puts(e.message.lines.first.to_s.strip); exit 1; end' "$f" 2>&1); then
     echo "error: $f: $err" >&2; fail=1
   fi
-done < <(find .github npm aws docs security cost runbooks -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+done < <(find .github ci npm aws docs security cost runbooks -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
 [ "$fail" -eq 0 ] || { echo "one or more YAML files failed to parse" >&2; exit 1; }
 echo "All $count YAML files parsed cleanly."
 
