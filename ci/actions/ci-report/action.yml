@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ''
   status:
-    description: Job outcome (`job.status`: success, failure or cancelled).
+    description: 'Job outcome (`job.status`: success, failure or cancelled).'
     required: false
     default: ${{ job.status }}
   working-directory:
