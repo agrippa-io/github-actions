@@ -531,6 +531,17 @@ commits (`merge-method: merge`).
   ```
   `docker-publish-ecr.yml` already passes `buildkit-secret-value: ${{ secrets.NPM_TOKEN }}`.
 
+## CI modes (ci-cost-1)
+
+The reusable workflows read `CI_MODE` (`cloud` | `lean` | `local`; an org variable, and a repo variable overrides it). **It is per repo: a new repo follows the org value, so check it with `npm run ci-mode -- status` in agrippa-stack.** See the "CI_MODE gate" section of the README for what each mode skips.
+
+For a consumer's `ci.yml`:
+
+- Trigger on `pull_request` (and `push` for `main` and `release/**`, not `develop`), each with `paths-ignore: ['**/*.md']`: a change that touches only `.md` files never starts a runner, in any mode. Run `scripts/ci-mode-codemod` in agrippa-stack to add this to existing workflows.
+- In `local` mode a PR's `ci-ok` is the commit status `ci-local` posts. The `ci-ok` job must therefore name itself `ci-cloud-skipped` when it is skipped for that reason, never `ci-ok` (a skipped required check counts as passing). The codemod does this.
+- Add a `ci:local` script to `package.json` (or a `ci-local.sh`) that mirrors the workflow's gates: it is what `ci-local push` runs.
+- Kill switch: `npm run ci-mode -- off | on | restore | status`. `restore` turns Actions back **on**; `set` and `runner` change `CI_MODE` and `RUNNER` only. Runbook: `docs/runbooks/ci-mode.md` in node-service-epic-tracker.
+
 ## Migrating an existing repo
 
 For repos that already have workflows:
