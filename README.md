@@ -112,6 +112,14 @@ jobs:
       - run: '[ "${{ needs.verify.result }}" = "success" ] || { [ "${{ needs.verify.result }}" = "skipped" ] && [ "${{ github.event.pull_request.draft }}" = "true" ]; }'
 ```
 
+**Test history** (local-ci-1): the last step of `verify` is the `ci-report`
+action, run with `if: always()` when `vars.CI_SERVICE_URL` is set. It posts the
+JSON reports in `reports/` and `coverage/coverage-summary.json` to
+`node-service-ci`, authenticated by the optional `ci-service-key` secret, and
+skips silently when the service does not answer. Set `test-report-args` so the
+test script writes a report, e.g.
+`--reporter=default --reporter=json --outputFile.json=reports/vitest.json`.
+
 **Draft PRs are skipped** (ci-cost-1 4.2): both jobs carry
 `if: !github.event.pull_request.draft`, so a draft costs nothing. The caller
 must add `ready_for_review` to its trigger so marking the PR ready starts the

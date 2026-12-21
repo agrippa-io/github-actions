@@ -119,10 +119,18 @@ on:
         required: false
         type: string
         default: ''
+      test-report-args:
+        description: 'Extra args appended to the test script (after `--`) so the runner writes a JSON report into `reports/` for ci-report, e.g. `--reporter=default --reporter=json --outputFile.json=reports/vitest.json`. Empty adds none.'
+        required: false
+        type: string
+        default: ''
     secrets:
       npm-token:
         description: NPM auth token used during install.
         required: true
+      ci-service-key:
+        description: Bearer token for node-service-ci (`POST /v1/runs`). Optional.
+        required: false
 
 permissions:
   contents: read
@@ -188,7 +196,14 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           PM: ${{ steps.setup.outputs.package-manager }}
-        run: $PM run ${{ inputs.test-script }}
+          REPORT_ARGS: ${{ inputs.test-report-args }}
+        run: |
+          if [ -n "$REPORT_ARGS" ]; then
+            # shellcheck disable=SC2086
+            $PM run ${{ inputs.test-script }} -- $REPORT_ARGS
+          else
+            $PM run ${{ inputs.test-script }}
+          fi
 
       - if: ${{ inputs.build-script != '' }}
         name: Build
@@ -200,6 +215,17 @@ jobs:
 
       - if: ${{ inputs.gitleaks }}
         uses: agrippa-io/github-actions/security/actions/gitleaks@v1
+
+      # Post the test reports to node-service-ci (local-ci-1). Skips silently
+      # when `vars.CI_SERVICE_URL` is unset or the service does not answer, and
+      # never fails the job.
+      - if: ${{ always() && vars.CI_SERVICE_URL != '' }}
+        uses: agrippa-io/github-actions/ci/actions/ci-report@v1
+        with:
+          service-url: ${{ vars.CI_SERVICE_URL }}
+          service-key: ${{ secrets.ci-service-key }}
+          suite: unit
+          working-directory: ${{ inputs.working-directory }}
 
   docker:
     name: verify-docker
