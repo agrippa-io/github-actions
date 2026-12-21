@@ -145,8 +145,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # gitleaks scans the commit range, so it needs the history.
-          fetch-depth: ${{ inputs.gitleaks && 0 || 1 }}
+          # gitleaks scans the commit range, so it needs the history. Quoted: a bare 0 is
+          # falsy in an expression, so `x && 0 || 1` is always 1.
+          fetch-depth: ${{ inputs.gitleaks && '0' || '1' }}
 
       - id: setup
         uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
