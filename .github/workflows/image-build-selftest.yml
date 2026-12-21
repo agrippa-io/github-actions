@@ -31,6 +31,7 @@ concurrency:
 
 jobs:
   image:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     uses: ./.github/workflows/image-build.yml
     permissions:
       contents: read
@@ -55,7 +56,7 @@ jobs:
   # agrippa-migration-class (>= 1.4.0) on npm and NPM_TOKEN. Without them the
   # class falls back to destructive and the check fails.
   migrations:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     uses: ./.github/workflows/image-build.yml
     permissions:
       contents: read
@@ -73,6 +74,7 @@ jobs:
 
   check-migrations:
     name: check the migration class
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     needs: migrations
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
@@ -94,7 +96,7 @@ jobs:
   check:
     name: check the pushed image
     needs: image
-    if: needs.image.outputs.ref != ''
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (needs.image.outputs.ref != '') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read

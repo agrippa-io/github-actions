@@ -15,7 +15,11 @@ name: lint
 
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
   push:
+    paths-ignore:
+      - '**/*.md'
     branches: [main]
 
 permissions:
@@ -28,6 +32,7 @@ concurrency:
 jobs:
   yaml-syntax:
     name: YAML syntax
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +56,7 @@ jobs:
 
   actionlint:
     name: actionlint (advisory)
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     # Advisory: actionlint surfaces workflow-semantic issues (expression typos,
     # bad contexts, shellcheck findings in `run:` blocks) that the syntax parse

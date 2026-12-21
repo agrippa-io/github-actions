@@ -6,8 +6,12 @@ name: ci
 
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
     types: [opened, synchronize, reopened, ready_for_review]
   push:
+    paths-ignore:
+      - '**/*.md'
     branches: [main]
 
 permissions:
@@ -22,7 +26,7 @@ jobs:
   # is exercised before it is tagged.
   gitleaks:
     name: gitleaks
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (!github.event.pull_request.draft) }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +35,8 @@ jobs:
       - uses: ./security/actions/gitleaks
 
   ci-ok:
-    name: ci-ok
-    if: always()
+    name: ${{ (vars.CI_MODE == 'local' && github.event_name == 'pull_request') && 'ci-cloud-skipped' || 'ci-ok' }}
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (always()) }}
     needs: [gitleaks]
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     steps:
