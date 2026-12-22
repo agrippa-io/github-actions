@@ -31,6 +31,10 @@ case stays cheap. Within each group, the `actions/` subdirectory holds
 composite actions; reusable workflows (when added) live at
 `.github/workflows/` because GitHub requires that path.
 
+## docker-smoke
+
+`ci/actions/docker-smoke`: parameterized smoke test for the React/nginx production images (replaces the `scripts/docker-smoke.sh` each React repo copied). Inputs and examples: [ci/actions/docker-smoke/README.md](ci/actions/docker-smoke/README.md).
+
 ## manifest-check
 
 Reusable workflow `.github/workflows/manifest-check.yml`: runs

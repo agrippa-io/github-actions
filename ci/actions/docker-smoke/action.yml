@@ -1,0 +1,41 @@
+name: docker-smoke
+description: >
+  Smoke-test a built React/nginx image the way the agrippa-web chart runs it: non-root,
+  read-only root filesystem, no capabilities, SPA fallback, caching and security headers,
+  a mounted /config.json and (optionally) the Module Federation remote entry.
+  Build the image first (`load: true`), then run this step.
+inputs:
+  image:
+    description: Image reference to test (already loaded into the local Docker daemon).
+    required: true
+  port:
+    description: Port the app listens on (its `PORT`, the same as the service's default port).
+    required: true
+  config-json:
+    description: Exact body to mount as /config.json and expect back.
+    required: false
+    default: '{"apiBaseUrl":"http://api.example.test"}'
+  federation-expose:
+    description: Module Federation expose name (e.g. `./RunbookApp`). Empty skips the remote checks.
+    required: false
+    default: ''
+  user:
+    description: uid:gid to run the container as.
+    required: false
+    default: '101:101'
+  web-root:
+    description: Directory the image serves static files from.
+    required: false
+    default: /usr/share/nginx/html
+runs:
+  using: composite
+  steps:
+    - shell: sh
+      env:
+        SMOKE_CONFIG_JSON: ${{ inputs.config-json }}
+        SMOKE_FEDERATION: ${{ inputs.federation-expose }}
+        SMOKE_USER: ${{ inputs.user }}
+        SMOKE_ROOT: ${{ inputs.web-root }}
+        SMOKE_IMAGE: ${{ inputs.image }}
+        SMOKE_PORT: ${{ inputs.port }}
+      run: '"$GITHUB_ACTION_PATH/smoke.sh" "$SMOKE_IMAGE" "$SMOKE_PORT"'
