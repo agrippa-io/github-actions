@@ -120,6 +120,9 @@ draws against `rate`; if picked it runs `verify.yml` on that SHA (`force: true` 
 included. Setting it (e.g. `0.1`) switches it on; that is step 5.5's job. Callers need
 the `v1` tag moved first. Header of `recheck.yml` has the caller snippet; the draw
 logic is `ci/recheck/recheck.mjs`, tested by `ci/recheck/recheck.test.mjs`.
+A red re-check also runs `report` (5.3): it dispatches agrippa-stack's `ci-red.yml` (Slack, tracker
+follow-up, repo to `CI_MODE=lean`) using the optional `sweep-token` secret; that stays off until
+`vars.CI_RED_ACTIONS` is `on`. Callers need the `v1` tag moved to get the new input.
 
 **Test history** (local-ci-1): the last step of `verify` is the `ci-report`
 action, run with `if: always()` when `vars.CI_SERVICE_URL` is set. It posts the

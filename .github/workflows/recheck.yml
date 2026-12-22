@@ -25,8 +25,11 @@ name: recheck
 #
 # `draw` finds the merged PR of the pushed SHA, and only when its `ci-ok` is a local
 # commit status ("local · ...") draws against `rate`. If picked, `verify` runs the
-# full gate on that SHA (`force: true` beats `CI_MODE=local`). Red results are
-# reported by step 5.3.
+# full gate on that SHA (`force: true` beats `CI_MODE=local`). A red `verify` runs
+# `report` (ci-cost-1 5.3): it dispatches agrippa-stack's ci-red.yml, which posts to
+# Slack, adds the tracker follow-up and sets the repo to CI_MODE=lean. The caller
+# passes `sweep-token` (a token that can dispatch workflows in agrippa-stack); without
+# it `report` does nothing. ci-red.yml itself is off until vars.CI_RED_ACTIONS is `on`.
 
 on:
   workflow_call:
@@ -44,6 +47,9 @@ on:
       npm-token:
         description: NPM auth token used during install.
         required: true
+      sweep-token:
+        description: Token that can dispatch workflows in agrippa-io/agrippa-stack (the sweep's SWEEP_TOKEN). Empty = no red report.
+        required: false
 
 permissions:
   contents: read
@@ -80,3 +86,20 @@ jobs:
       force: true
     secrets:
       npm-token: ${{ secrets.npm-token }}
+
+  report:
+    name: report
+    needs: [verify]
+    if: ${{ always() && needs.verify.result == 'failure' }}
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: dispatch ci-red
+        env:
+          GH_TOKEN: ${{ secrets.sweep-token }}
+          REPO: ${{ github.event.repository.name }}
+          SHA: ${{ github.sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "no sweep-token: red re-check not reported"; exit 0; }
+          gh workflow run ci-red.yml --repo agrippa-io/agrippa-stack --ref develop \
+            -f repo="$REPO" -f sha="$SHA" -f url="$URL" -f source=recheck
