@@ -141,7 +141,7 @@ jobs:
           echo "ops event ($OPS_POSTED): $OPS_EVENT"
           case "$OPS_POSTED" in yes|no|skipped) ;; *) echo "ops-posted is '$OPS_POSTED'"; exit 1 ;; esac
           jq -e --arg repo "$REPO" --arg commit "$COMMIT" --arg digest "$DIGEST" \
-            '.repo == $repo and .commit == $commit and .result == "success" and .imageDigest == $digest
+            '.repo == $repo and .commit == $commit and .result == "success" and .imageDigest == $digest and .imageSigned == true
              and .migrationClass == "additive" and .contractsVersion == "1.5.0" and (.startedAt | test("^[0-9-]+T[0-9:]+Z$"))
              and .startedAt <= .completedAt' <<< "$OPS_EVENT" > /dev/null \
             || { echo "unexpected ops.build.completed body"; exit 1; }
