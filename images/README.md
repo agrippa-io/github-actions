@@ -66,6 +66,7 @@ before anything deploys it:
   "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
   "result": "success",
   "imageDigest": "sha256:…",
+  "imageSigned": true,
   "migrationClass": "additive",
   "contractsVersion": "1.5.0",
   "startedAt": "2026-12-12T09:33:50Z",
@@ -75,7 +76,7 @@ before anything deploys it:
 
 - `result` is this job's own status (`success`, `failure` or `cancelled`): the
   step runs with `if: always()`, so failed and cancelled builds are recorded
-  too. `imageDigest` is null when nothing was pushed.
+  too. `imageDigest` is null when nothing was pushed. `imageSigned` is true when the cosign sign and verify step passed for the digest, false when an image was pushed but not verified (the build failed first), and null with no digest.
 - `migrationClass` is the `migration-class` input (`additive`,
   `expand-contract`, `destructive`). Without that input it is the class
   computed from `migrations-dir` ([below](#migration-class)). It is null when
