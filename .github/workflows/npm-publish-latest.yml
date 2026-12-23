@@ -23,6 +23,12 @@ name: npm-publish-latest
 # publisher with direct publish allowed (npm/scripts/setup-trusted-publishing.sh).
 # npm accepts GitHub-hosted runners only, so the job then ignores vars.RUNNER.
 # If npm refuses the publish, the version is staged for a 2FA approval instead.
+#
+# A staged version is not installable, so the git tag and GitHub Release are
+# NOT created for it (`staged=true`, `stage-id` and the summary say how to
+# approve it; the tag is made once the version is installable). When the input
+# `tracker-webhook-url` is set, a staged release also POSTs
+# `{"kind":"npm-release-staged",...}` to that webhook (best effort).
 
 on:
   workflow_call:
@@ -81,6 +87,11 @@ on:
         required: false
         type: boolean
         default: true
+      tracker-webhook-url:
+        description: 'Optional webhook that gets a JSON event when the release is staged instead of published. A failed POST only warns.'
+        required: false
+        type: string
+        default: ''
     secrets:
       npm-token:
         description: NPM auth token used for install + publish.
@@ -93,8 +104,14 @@ on:
         description: Git tag created at the triggering commit (e.g. `v0.1.0`).
         value: ${{ jobs.publish.outputs.tag }}
       release-url:
-        description: HTML URL of the GitHub Release.
+        description: HTML URL of the GitHub Release (empty when the release was staged).
         value: ${{ jobs.publish.outputs.release-url }}
+      staged:
+        description: "'true' when npm staged the version for a 2FA approval instead of publishing it; no tag or release exists then."
+        value: ${{ jobs.publish.outputs.staged }}
+      stage-id:
+        description: npm stage id to approve (empty unless staged, or when it could not be read).
+        value: ${{ jobs.publish.outputs.stage-id }}
 
 jobs:
   publish:
@@ -107,6 +124,8 @@ jobs:
       version: ${{ steps.read-version.outputs.version }}
       tag: ${{ steps.read-version.outputs.tag }}
       release-url: ${{ steps.release.outputs.release-url }}
+      staged: ${{ steps.stage.outputs.staged || 'false' }}
+      stage-id: ${{ steps.stage.outputs.stage-id }}
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -183,7 +202,8 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
         run: npm publish --tag latest --access ${{ inputs.access }}
 
-      - name: 'Stage on npm (dist-tag: latest)'
+      - id: stage
+        name: 'Stage on npm (dist-tag: latest)'
         if: ${{ !inputs.dry-run && (steps.trusted.outputs.published == 'false' || (vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'stage')) }}
         shell: bash
         env:
@@ -192,24 +212,51 @@ jobs:
           ACCESS: ${{ inputs.access }}
         run: |
           set -euo pipefail
-          npm stage publish --tag "$TAG" --access "$ACCESS"
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
+          npm stage publish --tag "$TAG" --access "$ACCESS" 2>&1 | tee "${RUNNER_TEMP:-/tmp}/stage-publish.log"
+          # The stage id: from the publish output, else from `npm stage list`.
+          STAGE_ID=$(grep -oE '\bstage[-_ ]?id[:= ]+[A-Za-z0-9_-]+' "${RUNNER_TEMP:-/tmp}/stage-publish.log" | head -1 | grep -oE '[A-Za-z0-9_-]+$' || true)
+          if [ -z "$STAGE_ID" ]; then
+            STAGE_ID=$(npm stage list "$NAME" --json 2>/dev/null | node -e "
+              let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const l=JSON.parse(d);const a=Array.isArray(l)?l:(l.stages||[]);const m=a.filter(x=>(x.version||'')==='$VERSION');const x=m[m.length-1];console.log(x?(x.id||x.stageId||''):'')}catch{console.log('')}})" || true)
+          fi
+          echo "staged=true" >> "$GITHUB_OUTPUT"
+          echo "stage-id=$STAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
           {
             echo "### Staged \`$NAME@$VERSION\` (dist-tag \`$TAG\`)"
             echo
             echo "Not installable until a maintainer approves it with 2FA:"
             echo
+            echo "staged=true, stage id: \`${STAGE_ID:-unknown}\`. No git tag or GitHub Release is created until the version is installable."
+            echo
             echo '```bash'
             echo "npm stage list $NAME          # find the stage id"
-            echo "npm stage approve <stage-id>  # publishes it"
+            echo "npm stage approve ${STAGE_ID:-<stage-id>}  # publishes it"
             echo '```'
             echo
             echo "Or npmjs.com → Staged Packages. \`npm stage reject <stage-id>\` discards it."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Post the staged release to the tracker webhook
+        if: ${{ steps.stage.outputs.staged == 'true' && inputs.tracker-webhook-url != '' }}
+        shell: bash
+        env:
+          URL: ${{ inputs.tracker-webhook-url }}
+          NAME: ${{ steps.stage.outputs.name }}
+          VERSION: ${{ steps.read-version.outputs.version }}
+          STAGE_ID: ${{ steps.stage.outputs.stage-id }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY=$(node -e "console.log(JSON.stringify({kind:'npm-release-staged',staged:true,package:process.env.NAME,version:process.env.VERSION,stageId:process.env.STAGE_ID,repo:process.env.REPO,runUrl:process.env.RUN_URL,approve:'npm stage approve '+(process.env.STAGE_ID||'<stage-id>')}))")
+          curl -fsS --max-time 20 -X POST -H 'Content-Type: application/json' -d "$BODY" "$URL" \
+            || echo "::warning::could not post the staged release to the tracker webhook"
+
       - id: release
-        if: ${{ !inputs.dry-run }}
+        # A staged version is not installable yet: no tag, no release.
+        if: ${{ !inputs.dry-run && steps.stage.outputs.staged != 'true' }}
         uses: agrippa-io/github-actions/npm/actions/create-release-and-tag@v1
         with:
           tag: ${{ steps.read-version.outputs.tag }}

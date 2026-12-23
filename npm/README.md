@@ -619,6 +619,9 @@ to the protected branch.
 | `working-directory` | no | `.` | Folder holding the package's `package.json`, for a package in a subfolder |
 | `tag-prefix` | no | `` | Prepended to the tag: `deploy-kit-` gives `deploy-kit-v0.1.0`. Empty keeps `vX.Y.Z` |
 | `dry-run` | no | `false` | Runs `npm publish --dry-run`; stages, publishes and releases nothing. `tag` still shows the tag it would create |
+| `tracker-webhook-url` | no | `` | Webhook that gets `{"kind":"npm-release-staged",package,version,stageId,approve,...}` when the release is staged; a failed POST only warns |
+
+When npm refuses the trusted publish and the version is staged, the job sets outputs `staged=true` and `stage-id`, writes both to the job summary, and creates **no** tag or GitHub Release (the version is not installable until `npm stage approve <stage-id>`).
 | `generate-release-notes` | no | `true` | Auto-generate notes from PRs since previous tag |
 
 | Secret | Required | Description |
@@ -630,6 +633,8 @@ to the protected branch.
 | `version` | Version that was published |
 | `tag` | Git tag created (e.g. `v0.1.0`, or `<tag-prefix>v0.1.0`) |
 | `release-url` | HTML URL of the GitHub Release |
+| `staged` | `true` when npm staged the version instead of publishing it (no tag or release then) |
+| `stage-id` | npm stage id to approve; empty unless staged |
 
 ```yaml
 publish-prod:
