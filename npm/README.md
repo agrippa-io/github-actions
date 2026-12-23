@@ -542,6 +542,17 @@ that need a PR-number suffix add a small pre-job that runs
 | ------ | ----------- |
 | `version` | Full prerelease version that was published |
 
+**No approval: trusted publishing.** With the repo variable
+`NPM_TRUSTED_PUBLISHING=true`, the build is published directly over OIDC (no
+token, no 2FA), whatever `mode` says, the same as
+[`npm-publish-latest`](#npm-publish-latestyml). npm must list the calling
+workflow file as a trusted publisher
+([`setup-trusted-publishing.sh`](npm/scripts/setup-trusted-publishing.sh)). The
+job runs on a GitHub-hosted runner and falls back to staging if npm refuses, so
+release candidates stop piling up as unapproved stages. The caller job needs
+`id-token: write`. A caller's `STAGE_DEV_BUILDS` switch stays off; the workflow
+does not read it.
+
 ```yaml
 # Staging example — the easy case, no PR lookup needed.
 publish-staging:
