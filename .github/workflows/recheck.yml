@@ -20,8 +20,10 @@ name: recheck
 #       with:
 #         npm-scope: '@agrippa-io'
 #         rate: ${{ vars.CI_RECHECK_RATE }}
+#         with-postgres: true   # only if the repo's own verify job passes it; same for `gitleaks: false`
 #       secrets:
 #         npm-token: ${{ secrets.NPM_TOKEN }}
+#         sweep-token: ${{ secrets.SWEEP_TOKEN }}
 #
 # `draw` finds the merged PR of the pushed SHA, and only when its `ci-ok` is a local
 # commit status ("local · ...") draws against `rate`. If picked, `verify` runs the
@@ -43,6 +45,16 @@ on:
         required: false
         type: string
         default: ''
+      with-postgres:
+        description: Passed to verify.yml. Set it to what the repo's own verify job passes, or the re-check fails for a reason the PR's gate never had.
+        required: false
+        type: boolean
+        default: false
+      gitleaks:
+        description: Passed to verify.yml. Set it to what the repo's own verify job passes.
+        required: false
+        type: boolean
+        default: true
     secrets:
       npm-token:
         description: NPM auth token used during install.
@@ -83,6 +95,8 @@ jobs:
     uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1
     with:
       npm-scope: ${{ inputs.npm-scope }}
+      with-postgres: ${{ inputs.with-postgres }}
+      gitleaks: ${{ inputs.gitleaks }}
       force: true
     secrets:
       npm-token: ${{ secrets.npm-token }}
