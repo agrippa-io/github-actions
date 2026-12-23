@@ -12,6 +12,16 @@ name: npm-publish-prerelease
 # three patterns. For dev publishes, the caller is responsible for looking
 # up the PR number / merge SHA in a small pre-job and threading the result
 # into `version-suffix`.
+#
+# Trusted publishing (no approval): when the calling repo's variable
+# NPM_TRUSTED_PUBLISHING is 'true', the build is published directly over OIDC,
+# whatever `mode` says, so release candidates stop piling up as unapproved
+# stages. npm must list the CALLING workflow file as a trusted publisher with
+# direct publish allowed (npm/scripts/setup-trusted-publishing.sh). npm accepts
+# GitHub-hosted runners only, so the job then ignores vars.RUNNER. If npm
+# refuses the publish, the build is staged for a 2FA approval instead. Dev
+# builds stay off the registry unless the caller opts in (STAGE_DEV_BUILDS is
+# the caller's switch and stays off); this workflow does not read it.
 
 on:
   workflow_call:
@@ -75,7 +85,10 @@ on:
 jobs:
   publish:
     name: Publish ${{ inputs.dist-tag }} to npm
-    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' && 'ubuntu-latest' || vars.RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      id-token: write    # npm trusted publishing (OIDC)
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -105,21 +118,39 @@ jobs:
             *) echo "::error::mode must be 'publish' or 'stage' (got '$MODE')"; exit 1 ;;
           esac
 
-      - name: 'Publish to npm (dist-tag: ${{ inputs.dist-tag }})'
-        if: inputs.mode == 'publish'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
-        run: npm publish --tag ${{ inputs.dist-tag }} --access ${{ inputs.access }}
-
-      - name: Install an npm CLI with `npm stage`
-        if: inputs.mode == 'stage'
+      - name: Install an npm CLI with trusted publishing and `npm stage`
+        if: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' || inputs.mode == 'stage' }}
         shell: bash
         env:
           NPM_VERSION: ${{ inputs.npm-version }}
         run: npm install -g "npm@$NPM_VERSION" && npm --version
 
+      - id: trusted
+        name: 'Publish to npm over OIDC (dist-tag: ${{ inputs.dist-tag }})'
+        if: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.dist-tag }}
+          ACCESS: ${{ inputs.access }}
+        run: |
+          set -euo pipefail
+          SPEC=$(node -p "const p = require('./package.json'); p.name + '@' + p.version")
+          if npm publish --tag "$TAG" --access "$ACCESS"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "### Published \`$SPEC\` (dist-tag \`$TAG\`, trusted publishing, no approval needed)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::npm refused the trusted publish of $SPEC; staging it for a 2FA approval instead. Check the package's trusted publisher on npmjs.com."
+          fi
+
+      - name: 'Publish to npm (dist-tag: ${{ inputs.dist-tag }})'
+        if: ${{ vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'publish' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
+        run: npm publish --tag ${{ inputs.dist-tag }} --access ${{ inputs.access }}
+
       - name: 'Stage on npm (dist-tag: ${{ inputs.dist-tag }})'
-        if: inputs.mode == 'stage'
+        if: ${{ steps.trusted.outputs.published == 'false' || (vars.NPM_TRUSTED_PUBLISHING != 'true' && inputs.mode == 'stage') }}
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}

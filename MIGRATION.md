@@ -442,7 +442,7 @@ does both for the libraries you name. Run it just before their next release,
 because npm drops a new trusted publisher that isn't used within two days. The
 job runs on a GitHub-hosted runner (npm accepts no others) and falls back to
 staging if npm refuses. The caller job needs `id-token: write`. Prereleases
-(`npm-publish-prerelease`) are still staged.
+(`npm-publish-prerelease`) take the same OIDC path when the variable is set.
 
 After a stage run, the job summary prints the next step. A maintainer approves
 the version, which publishes it with the dist-tag it was staged under:
