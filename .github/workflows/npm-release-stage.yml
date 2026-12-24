@@ -61,7 +61,7 @@ on:
         value: ${{ jobs.cut.outputs.pr-number }}
 
 jobs:
-  cut:
+  cut: # ci-gate: exempt release flow, not a PR check
     name: 'Cut release/${{ inputs.version }} from ${{ inputs.source-branch }}'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:

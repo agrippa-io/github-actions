@@ -69,7 +69,7 @@ permissions:
   statuses: read
 
 jobs:
-  draw:
+  draw: # ci-gate: exempt sweep/re-check, scheduled or dispatched, not a PR check
     name: draw
     if: ${{ inputs.rate != '' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
@@ -101,7 +101,7 @@ jobs:
     secrets:
       npm-token: ${{ secrets.npm-token }}
 
-  report:
+  report: # ci-gate: exempt sweep/re-check, scheduled or dispatched, not a PR check
     name: report
     needs: [verify]
     if: ${{ always() && needs.verify.result == 'failure' }}

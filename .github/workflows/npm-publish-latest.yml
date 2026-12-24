@@ -114,7 +114,7 @@ on:
         value: ${{ jobs.publish.outputs.stage-id }}
 
 jobs:
-  publish:
+  publish: # ci-gate: exempt release flow, not a PR check
     name: Publish latest to npm
     runs-on: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' && 'ubuntu-latest' || vars.RUNNER || 'ubuntu-latest' }}
     permissions:

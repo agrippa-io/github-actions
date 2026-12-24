@@ -63,6 +63,17 @@ run_gitleaks() {
     || die "gitleaks found secrets in origin/$1..HEAD (fix them, or add the fingerprint to .gitleaksignore if fake)"
 }
 
+# Fail when a workflow job that can run on a pull request has no CI_MODE gate (ci-cost-1 fu-17).
+# CI_LOCAL_SKIP_GATE_CHECK=1 skips it. Needs node; without node it is reported and skipped.
+check_gates() {
+  [ -d .github/workflows ] || return 0
+  [ "${CI_LOCAL_SKIP_GATE_CHECK:-}" != 1 ] || return 0
+  local self
+  self=$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$0" 2>/dev/null) \
+    || { echo "ci-local: node not found, skipping the workflow gate check" >&2; return 0; }
+  node "$(dirname "$self")/check-gates.mjs" .
+}
+
 # Upload the run to node-service-ci when CI_SERVICE_URL is set. Best effort: whatever goes
 # wrong here (no node, service down, bad key) is reported and ignored, never fails the run.
 upload_run() {
@@ -102,7 +113,7 @@ cmd_run() {
         elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
         fi
       fi
-      run_gates
+      check_gates && run_gates
     ) || rc=$?
     upload_run "$tmp/wt" "$sha" "$([ "$rc" = 0 ] && echo passed || echo failed)" "$started"
     [ "$rc" = 0 ] || die "ci:local gates failed for $sha"

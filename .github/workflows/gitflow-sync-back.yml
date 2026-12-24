@@ -43,7 +43,7 @@ on:
         required: true
 
 jobs:
-  sync:
+  sync: # ci-gate: exempt release flow, not a PR check
     name: 'Open back-merge PR ${{ inputs.from }} → ${{ inputs.to }}'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:

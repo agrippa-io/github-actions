@@ -276,7 +276,7 @@ on:
         value: ${{ jobs.build.outputs.ops-posted }}
 
 jobs:
-  build:
+  build: # ci-gate: exempt publishes images on every push; gating would stop develop images
     name: build, scan, push, sign
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
