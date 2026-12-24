@@ -46,7 +46,7 @@ on:
         default: '@agrippa-io/node-authz-client,@agrippa-io/platform-contracts'
 
 jobs:
-  automerge:
+  automerge: # ci-gate: exempt runs for Dependabot PRs only, no cost-bearing checks
     name: Queue auto-merge for low-risk Dependabot updates
     if: github.actor == 'dependabot[bot]'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}

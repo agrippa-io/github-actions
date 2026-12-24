@@ -68,3 +68,18 @@ echo '{"scripts":{"ci:local":"true"}}' > package.json; git add .; git commit -qm
 CI_SERVICE_URL=http://127.0.0.1:1 CI_SERVICE_KEY=k "$BIN" run >/dev/null 2>&1 || fail "upload failure must not fail run"
 [ -f ".git/ci-local/$(git rev-parse HEAD).json" ] || fail "attestation after failed upload"
 echo "ci-local upload tests passed"
+
+# 10. workflow gate check: an ungated PR job fails the run; a gated or exempt one passes
+git checkout -q main; git checkout -q -b gate; mkdir -p .github/workflows
+echo '{"scripts":{"ci:local":"true"}}' > package.json
+printf 'on:\n  pull_request:\njobs:\n  lint:\n    runs-on: x\n    steps: []\n' > .github/workflows/a.yml
+git add .; git commit -qm ungated
+if "$BIN" run >/dev/null 2>&1; then fail "ungated PR job should fail"; fi
+# shellcheck disable=SC2016
+printf 'on:\n  pull_request:\njobs:\n  lint:\n    if: ${{ vars.CI_MODE != '"'"'local'"'"' }}\n    runs-on: x\n    steps: []\n  more:\n    needs: [lint]\n    runs-on: x\n    steps: []\n  rel: # ci-gate: exempt release\n    runs-on: x\n    steps: []\n' > .github/workflows/a.yml
+git commit -qam gated
+"$BIN" run >/dev/null || fail "gated jobs should pass"
+printf 'on: push\njobs:\n  lint:\n    runs-on: x\n    steps: []\n' > .github/workflows/a.yml
+git commit -qam pushonly
+"$BIN" run >/dev/null || fail "push-only workflow needs no gate"
+echo "ok: gate check"

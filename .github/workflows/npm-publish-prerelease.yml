@@ -83,7 +83,7 @@ on:
         value: ${{ jobs.publish.outputs.version }}
 
 jobs:
-  publish:
+  publish: # ci-gate: exempt release flow, not a PR check
     name: Publish ${{ inputs.dist-tag }} to npm
     runs-on: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' && 'ubuntu-latest' || vars.RUNNER || 'ubuntu-latest' }}
     permissions:

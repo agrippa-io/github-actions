@@ -14,6 +14,7 @@ ci-local push [args]  # run, then `git push [args]`, then post
 - **Docs-only** (every file changed against the base is `.md`): the checks are skipped (D10) and the attestation says so.
 - **Install**: the worktree runs `yarn install --frozen-lockfile` or `npm ci` first; `CI_LOCAL_SKIP_INSTALL=1` skips it.
 - **Attestation**: `.git/ci-local/<sha>.json` (sha, base, result `passed`/`skipped-docs-only`, times, host). `post` refuses without one.
+- **Workflow gate check** (fu-17): when the repo has `.github/workflows`, `check-gates.mjs` runs before the gates and fails the run for any job that can run on a pull request (`on:` has `pull_request`, `pull_request_target` or `workflow_call`) with no `CI_MODE` in its `if:`. A job is also fine when it `uses:` a local reusable workflow whose jobs are all gated, an `agrippa-io/github-actions` reusable workflow, or `needs:` a gated job (without `always()`). A job that must run in every mode (release flows) carries `# ci-gate: exempt <reason>` on its key line, or the file's first 30 lines for the whole file. `CI_LOCAL_SKIP_GATE_CHECK=1` skips it.
 - Env: `CI_LOCAL_CONTEXT` (default `ci-ok`), `CI_LOCAL_WAIT` (seconds, default 60).
 
 ## Upload to node-service-ci (local-ci-1 2.3)

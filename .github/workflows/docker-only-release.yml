@@ -64,7 +64,7 @@ on:
         value: ${{ jobs.push.outputs.tag }}
 
 jobs:
-  push:
+  push: # ci-gate: exempt release flow, not a PR check
     name: Build + push to ECR
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:

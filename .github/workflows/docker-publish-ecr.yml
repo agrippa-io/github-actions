@@ -60,7 +60,7 @@ on:
         required: false
 
 jobs:
-  push:
+  push: # ci-gate: exempt release flow, not a PR check
     name: 'Push ${{ inputs.tag }} to ECR'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     permissions:
