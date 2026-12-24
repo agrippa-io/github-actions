@@ -12,6 +12,7 @@ ci-local push [args]  # run, then `git push [args]`, then post
 - **Base** is `origin/HEAD`'s branch (else `develop`, else `main`); override with `CI_LOCAL_BASE`.
 - **Behind base** (`origin/<base>` not an ancestor of HEAD): refuses; rebase and run again.
 - **Docs-only** (every file changed against the base is `.md`): the checks are skipped (D10) and the attestation says so.
+- **Secret scan**: before the gates, `gitleaks git` scans the commits HEAD adds over the base (what the cloud `gitleaks` job scans on a PR), using the repo's `.gitleaks.toml` and `.gitleaksignore`. Needs `gitleaks` on PATH; `CI_LOCAL_SKIP_GITLEAKS=1` skips it. Docs-only runs skip it too.
 - **Install**: the worktree runs `yarn install --frozen-lockfile` or `npm ci` first; `CI_LOCAL_SKIP_INSTALL=1` skips it.
 - **Attestation**: `.git/ci-local/<sha>.json` (sha, base, result `passed`/`skipped-docs-only`, times, host). `post` refuses without one.
 - Env: `CI_LOCAL_CONTEXT` (default `ci-ok`), `CI_LOCAL_WAIT` (seconds, default 60).

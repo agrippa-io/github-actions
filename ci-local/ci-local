@@ -51,6 +51,18 @@ run_gates() {
   fi
 }
 
+# Secret scan of the commits this branch adds over the base: what the cloud `gitleaks` job
+# scans on a PR (ci-cost-1 fu-35). Runs in the repo itself (the history is there), honours the
+# repo's .gitleaks.toml and .gitleaksignore. CI_LOCAL_SKIP_GITLEAKS=1 skips it.
+run_gitleaks() {
+  [ "${CI_LOCAL_SKIP_GITLEAKS:-}" != 1 ] || { echo "ci-local: gitleaks skipped (CI_LOCAL_SKIP_GITLEAKS=1)"; return 0; }
+  command -v gitleaks >/dev/null 2>&1 \
+    || die "gitleaks not on PATH (brew install gitleaks), or set CI_LOCAL_SKIP_GITLEAKS=1"
+  echo "ci-local: gitleaks origin/$1..HEAD"
+  gitleaks git --log-opts="origin/$1..HEAD" --no-banner --redact . \
+    || die "gitleaks found secrets in origin/$1..HEAD (fix them, or add the fingerprint to .gitleaksignore if fake)"
+}
+
 # Upload the run to node-service-ci when CI_SERVICE_URL is set. Best effort: whatever goes
 # wrong here (no node, service down, bad key) is reported and ignored, never fails the run.
 upload_run() {
@@ -77,6 +89,7 @@ cmd_run() {
     echo "ci-local: only .md files changed against origin/$base: skipping checks (docs-only)"
     status=skipped-docs-only
   else
+    run_gitleaks "$base"
     tmp=$(mktemp -d)
     # shellcheck disable=SC2064
     trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'" EXIT
