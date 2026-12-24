@@ -3,7 +3,7 @@
 set -euo pipefail
 BIN="$(cd "$(dirname "$0")" && pwd)/ci-local"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t CI_LOCAL_SKIP_GITLEAKS=1
 fail() { echo "FAIL: $*"; exit 1; }
 
 git init -q --bare -b main "$T/origin.git"
@@ -52,6 +52,16 @@ git reset -q --hard HEAD~1; git rm -q ci-local.sh; echo '{"name":"x"}' > package
 printf 'echo pkg > %s/pkg.txt\n' "$T" > ci-local.sh; git add .; git commit -qm pkg
 "$BIN" run >/dev/null
 [ -f "$T/pkg.txt" ] || fail "fallback with package.json lacking ci:local"
+
+# 8. gitleaks: a committed secret fails the run; a clean branch passes (skipped when gitleaks is absent)
+if command -v gitleaks >/dev/null 2>&1; then
+  git checkout -q main; git checkout -q -b leak
+  printf 'token = "%s"\n' "ghp_$(printf 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5' | head -c 36)" > leak.txt; git add .; git commit -qm leak
+  if CI_LOCAL_SKIP_GITLEAKS=0 "$BIN" run >/dev/null 2>&1; then fail "gitleaks should fail on a secret"; fi
+  CI_LOCAL_SKIP_GITLEAKS=1 "$BIN" run >/dev/null || fail "skip switch should pass"
+  git checkout -q main; git checkout -q -b clean; echo c > c.txt; git add .; git commit -qm clean
+  CI_LOCAL_SKIP_GITLEAKS=0 "$BIN" run >/dev/null || fail "gitleaks should pass a clean branch"
+fi
 echo "ci-local tests passed"
 
 # 4. run from a hook: git's env (GIT_DIR, GIT_INDEX_FILE) must not reach ci:local

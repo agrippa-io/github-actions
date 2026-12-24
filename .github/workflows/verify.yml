@@ -2,7 +2,8 @@ name: verify
 
 # Reusable workflow (ci-cost-1 D7): the whole quality gate in ONE job. It
 # checks out, sets up Node and runs the install once, then runs
-# lint -> typecheck -> test (coverage) -> build -> gitleaks in order. The old
+# lint -> typecheck -> pre-build check -> test (coverage) -> build -> extra tests
+# -> gitleaks in order. The old
 # layout paid for a runner, a checkout and an `npm ci` per gate; this pays once.
 #
 # An optional second job (`with-docker`) runs the suites that need Docker
@@ -74,11 +75,21 @@ on:
         required: false
         type: string
         default: typecheck
+      pre-build-script:
+        description: package.json script run after the type check and before the tests and build (a contract check such as `contract:check`). Empty skips it; a script the package does not define is skipped too.
+        required: false
+        type: string
+        default: ''
       test-script:
         description: package.json script for the tests with coverage (the coverage gate). Empty skips the step.
         required: false
         type: string
         default: 'test:coverage'
+      extra-test-script:
+        description: package.json script for a second test run after the build (e.g. `e2e` or a non-coverage `test`). Runs after Playwright is installed when `with-playwright` is true. Empty skips it; a script the package does not define is skipped too.
+        required: false
+        type: string
+        default: ''
       build-script:
         description: package.json script for the build. Empty skips the step.
         required: false
@@ -196,6 +207,20 @@ jobs:
           PM: ${{ steps.setup.outputs.package-manager }}
         run: $PM run ${{ inputs.typecheck-script }}
 
+      - if: ${{ inputs.pre-build-script != '' }}
+        name: Pre-build check
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+          SCRIPT: ${{ inputs.pre-build-script }}
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.[process.env.SCRIPT] ? 0 : 1)'; then
+            $PM run "$SCRIPT"
+          else
+            echo "package.json has no '$SCRIPT' script: skipped"
+          fi
+
       - if: ${{ inputs.test-script != '' }}
         name: Test (coverage)
         shell: bash
@@ -218,6 +243,20 @@ jobs:
         env:
           PM: ${{ steps.setup.outputs.package-manager }}
         run: $PM run ${{ inputs.build-script }}
+
+      - if: ${{ inputs.extra-test-script != '' }}
+        name: Extra tests
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+          SCRIPT: ${{ inputs.extra-test-script }}
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.[process.env.SCRIPT] ? 0 : 1)'; then
+            $PM run "$SCRIPT"
+          else
+            echo "package.json has no '$SCRIPT' script: skipped"
+          fi
 
       - if: ${{ inputs.gitleaks }}
         uses: agrippa-io/github-actions/security/actions/gitleaks@v1

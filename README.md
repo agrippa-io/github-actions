@@ -87,11 +87,17 @@ because they publish what landed. They are light, so they run on
 
 `verify.yml` is the cheap replacement for the per-gate `npm-lint` / `npm-test` /
 `npm-build` / `gitleaks` jobs (ci-cost-1 D7). One job checks out, sets up Node
-and installs once, then runs lint → typecheck → test (coverage) → build →
-gitleaks. Each step is a `package.json` script name (`lint-script`,
+and installs once, then runs lint → typecheck → pre-build check → test
+(coverage) → build → extra tests → gitleaks. Each step is a `package.json` script name (`lint-script`,
 `typecheck-script`, `test-script` = `test:coverage`, `build-script`); an empty
 name skips it, `gitleaks: false` skips the scan. `with-playwright`,
 `with-postgres` and `working-directory` behave as in `npm-test`.
+
+`pre-build-script` (e.g. `contract:check`, before the tests and build) and
+`extra-test-script` (e.g. `e2e`, or a non-coverage `test`, after the build) fold
+a repo's custom gate jobs into the one job (ci-cost-1 fu-13). Both default to
+empty (skipped) and are also skipped, with a log line, when the package defines
+no such script, so a repo can name `contract:check` or `e2e` unconditionally.
 
 `with-docker: true` adds a second job, `verify-docker`, in parallel: it runs
 `docker-script` (default `test:int`) and `smoke-script` (default none) on a
