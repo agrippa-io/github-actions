@@ -7,8 +7,11 @@
 #   npm/scripts/check-trusted-publishing.sh node-events node-http
 #   npm/scripts/check-trusted-publishing.sh        # every packages/* library of the workspace
 #
-# Read-only. Needs `gh` and npm >= 11.15 signed in (`npm login`). A check that
-# cannot be answered (no network, not signed in) counts as not ready.
+# Read-only. Needs `gh` and npm >= 11.15 signed in (`npm login`). `npm trust
+# list` can ask for 2FA (EOTP); a check that cannot be answered (2FA, no
+# network, not signed in) shows as "unchecked", not "missing", and is named
+# apart: run `npm trust list` yourself with a one-time password, or sign in
+# with a token that skips 2FA. Unchecked counts as not ready (exit 1).
 # Overrides for tests: NPM_CMD, GH_CMD (words), WORKSPACE (default: three dirs up
 # from github-actions/npm/scripts).
 set -uo pipefail
@@ -35,18 +38,28 @@ fi
 [ ${#libs[@]} -gt 0 ] || { echo "no libraries to check" >&2; exit 2; }
 
 not_ready=()
+unchecked=()
 printf '%-28s %-10s %s\n' LIBRARY VARIABLE PUBLISHER
 for lib in "${libs[@]}"; do
   val="$("${GH[@]}" variable get "$VAR" --repo "$ORG/$lib" 2>/dev/null || true)"
   [ "$val" = "true" ] && var=set || var=missing
-  if "${NPM[@]}" trust list "$SCOPE/$lib" 2>/dev/null | grep -q "$WORKFLOW"; then pub=registered; else pub=missing; fi
+  out="$("${NPM[@]}" trust list "$SCOPE/$lib" 2>&1)"; rc=$?
+  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "$WORKFLOW"; then pub=registered
+  elif [ $rc -eq 0 ]; then pub=missing
+  elif printf '%s' "$out" | grep -qiE 'EOTP|one-time pass|otp'; then pub=unchecked
+  elif printf '%s' "$out" | grep -qiE 'E404|not found'; then pub=missing
+  else pub=unchecked; fi
   printf '%-28s %-10s %s\n' "$lib" "$var" "$pub"
-  if [ "$var" != set ] || [ "$pub" != registered ]; then not_ready+=("$lib"); fi
+  if [ "$pub" = unchecked ]; then unchecked+=("$lib")
+  elif [ "$var" != set ] || [ "$pub" != registered ]; then not_ready+=("$lib"); fi
 done
 
+if [ ${#unchecked[@]} -gt 0 ]; then
+  echo "Could not check (npm asked for 2FA or failed): ${unchecked[*]}" >&2
+fi
 if [ ${#not_ready[@]} -gt 0 ]; then
   echo "Not ready: ${not_ready[*]}" >&2
   echo "Fix: npm/scripts/setup-trusted-publishing.sh ${not_ready[*]}" >&2
-  exit 1
 fi
+[ ${#not_ready[@]} -eq 0 ] && [ ${#unchecked[@]} -eq 0 ] || exit 1
 echo "All ${#libs[@]} ready"
