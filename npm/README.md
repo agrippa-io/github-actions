@@ -759,5 +759,9 @@ whether the repo variable `NPM_TRUSTED_PUBLISHING` is `true` and whether npm has
 a trusted publisher for `release.yml`. With no arguments it checks every
 `packages/*` library of the workspace that has a `release.yml`. It exits 1 and
 names the libraries that are not ready (then run `setup-trusted-publishing.sh`
-for them), 2 on bad usage. Read-only; needs `gh` and npm >= 11.15 signed in.
+for them), 2 on bad usage. When `npm trust list` needs 2FA (EOTP) or fails
+for another reason, the publisher shows as `unchecked` and the library is named
+under "Could not check", apart from "Not ready" (it is not known to be
+missing). `setup-trusted-publishing.sh` treats npm's 409 "already exists" as set
+up. Read-only; needs `gh` and npm >= 11.15 signed in.
 Test: `test/npm/check-trusted-publishing.test.sh`.

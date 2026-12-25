@@ -29,7 +29,14 @@ for lib in "$@"; do
     "${NPM[@]}" "${args[@]}" --dry-run || failed+=("$lib")
     continue
   fi
-  if "${NPM[@]}" "${args[@]}"; then
+  out="$(mktemp)"
+  if "${NPM[@]}" "${args[@]}" 2>&1 | tee "$out"; then ok=1; else ok=0; fi
+  # npm answers 409 when the publisher is already registered: that is set up.
+  if [ "$ok" = 0 ] && grep -qiE '409|already exists|conflict' "$out"; then
+    echo "already registered: treating $lib as set up"; ok=1
+  fi
+  rm -f "$out"
+  if [ "$ok" = 1 ]; then
     gh variable set NPM_TRUSTED_PUBLISHING --repo "$ORG/$lib" --body true || failed+=("$lib")
   else
     failed+=("$lib")
