@@ -62,6 +62,22 @@ if command -v gitleaks >/dev/null 2>&1; then
   git checkout -q main; git checkout -q -b clean; echo c > c.txt; git add .; git commit -qm clean
   CI_LOCAL_SKIP_GITLEAKS=0 "$BIN" run >/dev/null || fail "gitleaks should pass a clean branch"
 fi
+
+# 9. stop: ends this checkout's run, reports interrupted (not gates failed), leaves another checkout's run alone
+git checkout -q main; git checkout -q -b stopme; echo s >> a.txt; git commit -qam s
+echo "{\"scripts\":{\"ci:local\":\"sleep 30\"}}" > package.json; git commit -qam slow
+git worktree add -q "$T/other" -b other main
+( cd "$T/other"; echo o >> a.txt; git commit -qam o; echo "{\"scripts\":{\"ci:local\":\"sleep 30\"}}" > package.json; git commit -qam slow2
+  "$BIN" run >"$T/other.log" 2>&1 ) & OTHER=$!
+"$BIN" run >"$T/stop.log" 2>&1 & RUN=$!
+for _ in $(seq 40); do [ -f .git/ci-local/running.pid ] && [ -f "$T/other/.git" ] && sleep 1 && break; sleep 0.25; done
+"$BIN" stop >/dev/null
+wait $RUN && fail "stopped run should fail"
+grep -q "interrupted" "$T/stop.log" || fail "stop should report interrupted"
+grep -q "gates failed" "$T/stop.log" && fail "stop must not report gates failed"
+kill -0 $OTHER 2>/dev/null || fail "stop ended another checkout's run"
+(cd "$T/other" && "$BIN" stop >/dev/null); wait $OTHER || true
+"$BIN" stop | grep -q "no run" || fail "stop with no run"
 echo "ci-local tests passed"
 
 # 4. run from a hook: git's env (GIT_DIR, GIT_INDEX_FILE) must not reach ci:local
