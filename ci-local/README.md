@@ -7,6 +7,7 @@ does not have to (epic `ci-cost-1`). Needs `git`, `gh` (authenticated) and the r
 ci-local run          # fetch, refuse when behind base, run the gates in a clean worktree of HEAD
 ci-local post <sha>   # post commit status `ci-ok` (waits up to 60 s for the SHA to reach the remote)
 ci-local push [args]  # run, then `git push [args]`, then post
+ci-local stop         # stop the run in THIS checkout (pid file in its own git dir); others are untouched
 ```
 
 - **Base** is `origin/HEAD`'s branch (else `develop`, else `main`); override with `CI_LOCAL_BASE`.
@@ -39,3 +40,10 @@ When `package.json` is missing or has no `ci:local` script, `ci-local run` runs 
 repo root instead (it fails when neither exists). Write that script to mirror the repo's `ci.yml` gates,
 one command per job, stopping at the first failure (`set -euo pipefail`). Tools a job needs (helm, kind,
 shellcheck) are the developer's own; the script names the missing one and exits.
+
+## Stopping a run
+
+Use `ci-local stop` from the checkout that started the run. It reads `<git-dir>/ci-local/running.pid` (one per worktree),
+ends that process and its descendants (gates, npm, test workers) and the run reports `interrupted` instead of
+`gates failed`, uploads nothing and writes no attestation. Never `pkill -f ci-local` or `pkill -f ci:local`: it ends every
+other session's run on the machine too, deletes their clean copies mid-test and makes their pushes fail.

@@ -36,6 +36,18 @@ repo_slug() {
   echo "$url"
 }
 
+# One pid file per checkout (the worktree's own git dir), so `ci-local stop` ends this
+# checkout's run and never another session's (ci-local run killed machine-wide by pkill, fu-90).
+run_dir() { git rev-parse --absolute-git-dir | { read -r d; echo "$d/ci-local"; }; }
+pid_file() { echo "$(run_dir)/running.pid"; }
+stop_file() { echo "$(run_dir)/stop-requested"; }
+
+# Every descendant of a process, deepest first.
+descendants() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; echo "$c"; done
+}
+
 attestation_file() { echo "$(git_dir)/ci-local/$1.json"; }
 
 # The repo's gates: `npm run ci:local` when package.json has that script, else the
@@ -95,6 +107,10 @@ cmd_run() {
   only_docs=false
   if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '\.md$'; then only_docs=true; fi
 
+  mkdir -p "$(run_dir)"
+  rm -f "$(stop_file)"
+  echo $$ > "$(pid_file)"
+  trap 'echo "ci-local: interrupted" >&2; exit 130' INT TERM
   started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   if $only_docs; then
     echo "ci-local: only .md files changed against origin/$base: skipping checks (docs-only)"
@@ -103,7 +119,7 @@ cmd_run() {
     run_gitleaks "$base"
     tmp=$(mktemp -d)
     # shellcheck disable=SC2064
-    trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'" EXIT
+    trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'; rm -f '$(pid_file)'" EXIT
     git worktree add --detach --quiet "$tmp/wt" "$sha"
     local rc=0
     (
@@ -115,6 +131,8 @@ cmd_run() {
       fi
       check_gates && run_gates
     ) || rc=$?
+    # `ci-local stop` killed the gates: that is not a failure of the code, so say so and upload nothing.
+    [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
     upload_run "$tmp/wt" "$sha" "$([ "$rc" = 0 ] && echo passed || echo failed)" "$started"
     [ "$rc" = 0 ] || die "ci:local gates failed for $sha"
     status=passed
@@ -126,6 +144,21 @@ cmd_run() {
   printf '{"sha":"%s","base":"origin/%s","result":"%s","startedAt":"%s","finishedAt":"%s","host":"%s"}\n' \
     "$sha" "$base" "$status" "$started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname -s)" > "$out"
   echo "ci-local: $status $sha (attestation $out)"
+}
+
+# Stop the run in THIS checkout only: the pid file names the ci-local process, and it and its
+# descendants (the gates, npm, test workers) are ended. Never use pkill -f 'ci-local': it ends
+# every other session's run too.
+cmd_stop() {
+  local pf pid p
+  pf=$(pid_file)
+  [ -f "$pf" ] || { echo "ci-local: no run in this checkout"; return 0; }
+  pid=$(cat "$pf")
+  if ! kill -0 "$pid" 2>/dev/null; then rm -f "$pf"; echo "ci-local: no run in this checkout (stale pid $pid removed)"; return 0; fi
+  : > "$(stop_file)"
+  for p in $(descendants "$pid"); do kill -TERM "$p" 2>/dev/null || true; done
+  kill -TERM "$pid" 2>/dev/null || true
+  echo "ci-local: stopped run $pid in this checkout"
 }
 
 cmd_post() {
@@ -155,5 +188,6 @@ case "${1:-}" in
   run) cmd_run ;;
   post) shift; cmd_post "$@" ;;
   push) shift; cmd_push "$@" ;;
-  *) echo "usage: ci-local run | post <sha> | push [git push args]" >&2; exit 2 ;;
+  stop) cmd_stop ;;
+  *) echo "usage: ci-local run | post <sha> | push [git push args] | stop" >&2; exit 2 ;;
 esac
