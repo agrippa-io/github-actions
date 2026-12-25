@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { postUiRun } from '../ci/actions/ci-report/ui-media.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const SUITES = ['unit', 'integration', 'e2e', 'load', 'other']
@@ -70,6 +71,8 @@ export const upload = async (args, env = process.env, fetchImpl = fetch) => {
     })
     if (!res.ok) { console.error(`ci-local: upload failed: HTTP ${res.status}`); return 'failed' }
     console.log(`ci-local: uploaded ${args.sha.slice(0, 8)} (${body.status}) to ${url}`)
+    // A UI test run (reports/ui-run.json) and its media: the screenshots and video the run captured.
+    await postUiRun({ base: url, key, dir: args.dir, env, fetchImpl, log: (m) => console.error(`ci-local: ${m}`) })
     return 'uploaded'
   } catch (e) {
     console.error(`ci-local: upload failed: ${e.message}`)

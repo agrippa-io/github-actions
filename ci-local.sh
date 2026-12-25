@@ -42,4 +42,4 @@ step "ci-local"
 shellcheck ci-local/ci-local ci-local/ci-local.test.sh
 bash ci-local/ci-local.test.sh
 node ci-local/check-gates.mjs .
-node --test ci/actions/ci-report/test/convert.test.mjs ci-local/upload.test.mjs ci-local/check-gates.test.mjs
+node --test ci/actions/ci-report/test/convert.test.mjs ci/actions/ci-report/test/ui-media.test.mjs ci-local/upload.test.mjs ci-local/check-gates.test.mjs

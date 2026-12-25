@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { convertCoverageSummary, convertSuites } from './convert/index.mjs'
+import { postUiRun } from './ui-media.mjs'
 
 const REPORTS = ['reports/vitest.json', 'reports/jest.json', 'reports/playwright.json']
 const STATUS = { success: 'passed', failure: 'failed', cancelled: 'cancelled' }
@@ -76,6 +77,8 @@ export const post = async (env = process.env, dir = process.cwd(), fetchImpl = f
     })
     if (!res.ok) { console.log(`ci-report: upload failed: HTTP ${res.status}`); return 'failed' }
     console.log(`ci-report: uploaded ${body.sha.slice(0, 8)} (${body.status})`)
+    // A UI test run (reports/ui-run.json) and its media go to the same service.
+    await postUiRun({ base, key, dir, env, fetchImpl })
     return 'uploaded'
   } catch (e) {
     console.log(`ci-report: upload failed: ${e.message}`)

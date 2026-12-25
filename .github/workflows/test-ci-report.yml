@@ -24,6 +24,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test ci/actions/ci-report/test/convert.test.mjs ci/actions/ci-report/test/post.test.mjs
+      - run: node --test ci/actions/ci-report/test/convert.test.mjs ci/actions/ci-report/test/post.test.mjs ci/actions/ci-report/test/ui-media.test.mjs
       - run: node --test ci-local/upload.test.mjs ci-local/check-gates.test.mjs
       - run: node --test ci/recheck/recheck.test.mjs
