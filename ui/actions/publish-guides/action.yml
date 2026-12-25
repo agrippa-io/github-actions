@@ -1,0 +1,61 @@
+name: Check, compile and push guides
+description: >
+  Run `agrippa-guide check` (types, element ids, kit actions, the offer rules)
+  and `agrippa-guide compile` over the repo's *.guide.ts files, then push the
+  compiled ui-guide/v1 documents to the UI catalog service as drafts
+  (POST /guides, ui-guides-1 3.2 / D10). Drafts are never offered to users: the
+  catalog service's merge sync publishes the committed output after the merge.
+  With no api-url or token the guides are checked and compiled and the push is
+  skipped with a notice.
+
+inputs:
+  guide-command:
+    description: 'The guide CLI. Must be installed by the repo (devDependency).'
+    required: false
+    default: 'npx --no-install agrippa-guide'
+  out-dir:
+    description: 'Where compile writes the documents and index.json (committed, for the merge sync).'
+    required: false
+    default: 'ui-catalog/guides'
+  api-url:
+    description: 'UI catalog API base URL including /ui/v1. Empty skips the push.'
+    required: false
+    default: ''
+  token:
+    description: 'Access token with the ui:publish scope. Empty skips the push.'
+    required: false
+    default: ''
+  catalog-version:
+    description: 'Bundle or panel version of the catalog the guides were compiled against. Defaults to catalogVersion in index.json.'
+    required: false
+    default: ''
+  working-directory:
+    description: 'Directory of the repo that holds the guides.'
+    required: false
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: agrippa-guide check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GUIDE: ${{ inputs.guide-command }}
+      run: $GUIDE check
+    - name: agrippa-guide compile
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GUIDE: ${{ inputs.guide-command }}
+        OUT: ${{ inputs.out-dir }}
+      run: $GUIDE compile --out "$OUT"
+    - name: Push drafts
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GUIDES_DIR: ${{ inputs.out-dir }}
+        API_URL: ${{ inputs.api-url }}
+        TOKEN: ${{ inputs.token }}
+        CATALOG_VERSION: ${{ inputs.catalog-version }}
+      run: node "${{ github.action_path }}/push.mjs"

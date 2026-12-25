@@ -18,6 +18,7 @@ github-actions/
 ├── aws/              # (Reserved) AWS/ECR/IAM-related actions and jobs
 ├── docs/             # Docs platform actions (publish-docs, sdk-contract-stack, sdk-release-plan)
 ├── cost/             # Cost Planner actions (cost-inventory) — see cost/README.md
+├── ui/               # UI actions (publish-guides: check, compile and draft guides to the UI catalog)
 ├── runbooks/         # Run Book actions (publish-runbook, check-runbook-urls) — see runbooks/README.md
 ├── security/         # Secret scanning (gitleaks) — see security/README.md
 ├── images/           # Container image workflow docs (image-build.yml)

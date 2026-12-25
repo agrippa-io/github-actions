@@ -35,6 +35,9 @@ runbooks/actions/publish-runbook/build-cli.sh --verify
 bash runbooks/actions/publish-runbook/test/run.sh
 bash runbooks/actions/check-runbook-urls/test/run.sh
 
+step "ui actions (test-publish-guides)"
+node --test ui/actions/publish-guides/push.test.mjs
+
 step "ci-local"
 shellcheck ci-local/ci-local ci-local/ci-local.test.sh
 bash ci-local/ci-local.test.sh
