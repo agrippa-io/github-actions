@@ -4,6 +4,7 @@ set -euo pipefail
 BIN="$(cd "$(dirname "$0")" && pwd)/ci-local"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t CI_LOCAL_SKIP_GITLEAKS=1
+export CI_LOCAL_QUEUE_DIR="$T/queue" # never the real queue of this machine
 fail() { echo "FAIL: $*"; exit 1; }
 
 git init -q --bare -b main "$T/origin.git"
@@ -109,3 +110,50 @@ printf 'on: push\njobs:\n  lint:\n    runs-on: x\n    steps: []\n' > .github/wor
 git commit -qam pushonly
 "$BIN" run >/dev/null || fail "push-only workflow needs no gate"
 echo "ok: gate check"
+
+# 11. queue: at most CI_LOCAL_PARALLEL runs work at once, oldest first; dead tickets are dropped;
+# a run inside another run's gates does not queue
+git checkout -q main; git checkout -q -b queue
+cat > "$T/gate.sh" <<'GATE'
+#!/usr/bin/env bash
+mkdir "$T/active.$$"; find "$T" -maxdepth 1 -name 'active.*' | wc -l >> "$T/seen"
+echo "$CI_LOCAL_TEST_NAME" >> "$T/order"; sleep 3; rmdir "$T/active.$$"
+GATE
+echo "{\"scripts\":{\"ci:local\":\"bash $T/gate.sh\"}}" > package.json; git add .; git commit -qm queue
+for i in 1 2 3 4; do git worktree add -q --detach "$T/q$i" HEAD; done
+unset CI_LOCAL_IN_SLOT
+export T CI_LOCAL_QUEUE_BEAT=1
+mkdir -p "$CI_LOCAL_QUEUE_DIR"
+touch -t 202001010000 "$CI_LOCAL_QUEUE_DIR/0000000001-0000001.ticket" "$CI_LOCAL_QUEUE_DIR/0000000001-0000002.ticket"
+pids=()
+for i in 1 2 3 4; do
+  ( cd "$T/q$i"; CI_LOCAL_TEST_NAME=$i CI_LOCAL_PARALLEL=2 exec "$BIN" run >"$T/q$i.log" 2>&1 ) & pids+=($!)
+  sleep 1.1
+done
+for p in "${pids[@]}"; do wait "$p" || { cat "$T"/q*.log; fail "queued run failed"; }; done
+[ "$(sort -n "$T/seen" | tail -1 | tr -d ' ')" = 2 ] || fail "queue should allow 2 at once, saw: $(tr '\n' ' ' < "$T/seen")"
+[ "$(tr -d '\n' < "$T/order")" = 1234 ] || fail "queue order: $(tr '\n' ' ' < "$T/order")"
+grep -q "waiting for a free slot (2 at a time" "$T/q4.log" || fail "a waiting run should say so"
+[ -z "$(ls -A "$CI_LOCAL_QUEUE_DIR")" ] || fail "tickets left behind: $(ls "$CI_LOCAL_QUEUE_DIR")"
+
+# a live ticket holds the only slot: a nested run passes; `stop` ends a waiting run; a run whose base
+# moved while it waited is refused
+echo '{"scripts":{"ci:local":"true"}}' > package.json; git commit -qam quick
+HELD="$CI_LOCAL_QUEUE_DIR/0000000001-0000001.ticket"
+( while :; do touch "$HELD"; sleep 1; done ) & HOLD=$!
+sleep 0.5
+wait_for_waiting() { for _ in $(seq 40); do grep -q waiting "$1" && return; sleep 0.25; done; fail "run should wait for the held slot"; }
+CI_LOCAL_PARALLEL=1 CI_LOCAL_IN_SLOT=1 "$BIN" run >/dev/null || fail "a nested run should not queue"
+CI_LOCAL_PARALLEL=1 "$BIN" run >"$T/stopwait.log" 2>&1 & RUN=$!
+wait_for_waiting "$T/stopwait.log"; "$BIN" stop >/dev/null
+if wait "$RUN"; then fail "a stopped waiting run should fail"; fi
+[ "$(ls "$CI_LOCAL_QUEUE_DIR")" = "$(basename "$HELD")" ] || fail "a stopped waiting run left its ticket"
+CI_LOCAL_PARALLEL=1 "$BIN" run >"$T/moved.log" 2>&1 & RUN=$!
+wait_for_waiting "$T/moved.log"
+git worktree add -q --detach "$T/mover" origin/main
+( cd "$T/mover"; echo z > z.txt; git add .; git commit -qm z; git push -q origin HEAD:main )
+kill "$HOLD"; wait "$HOLD" 2>/dev/null || true; rm -f "$HELD"
+if wait "$RUN"; then fail "a base that moved during the wait should refuse the run"; fi
+grep -q "behind origin/main" "$T/moved.log" || fail "refusal should name the base"
+if CI_LOCAL_PARALLEL=lots "$BIN" run >/dev/null 2>&1; then fail "a bad limit should be refused"; fi
+echo "ok: queue"

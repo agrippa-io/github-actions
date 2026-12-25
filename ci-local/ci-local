@@ -48,6 +48,66 @@ descendants() {
   for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; echo "$c"; done
 }
 
+# Machine-wide queue: at most CI_LOCAL_PARALLEL runs (default 3, 0 = no limit) do their install and
+# gates at the same time; the rest wait their turn, oldest first. Without it, many sessions pushing
+# at once overload the machine until healthy tests time out.
+# Each run holds a ticket file and touches it every few seconds. A ticket nobody has touched for
+# QUEUE_STALE seconds belongs to a run that died, and is removed. A run started inside another
+# run's gates (CI_LOCAL_IN_SLOT) does not queue: it would wait for its own parent.
+QUEUE_DIR="${CI_LOCAL_QUEUE_DIR:-$HOME/.ci-local/queue}"
+QUEUE_BEAT="${CI_LOCAL_QUEUE_BEAT:-10}"
+QUEUE_STALE="${CI_LOCAL_QUEUE_STALE:-120}"
+TICKET=""
+BEAT_PID=""
+
+mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+
+# How many live tickets are older than ours. Ours is touched first, so it is never the stale one.
+tickets_ahead() {
+  local f n=0 now
+  touch "$TICKET"
+  now=$(date +%s)
+  for f in "$QUEUE_DIR"/*.ticket; do
+    [ -e "$f" ] || continue
+    [ "$f" != "$TICKET" ] || break
+    if [ $((now - $(mtime "$f"))) -gt "$QUEUE_STALE" ]; then rm -f "$f"; else n=$((n + 1)); fi
+  done
+  echo "$n"
+}
+
+queue_enter() {
+  local max="${CI_LOCAL_PARALLEL:-3}" ahead last=""
+  case "$max" in ''|*[!0-9]*) die "CI_LOCAL_PARALLEL must be a whole number (0 = no limit), got '$max'" ;; esac
+  [ "$max" -gt 0 ] && [ "${CI_LOCAL_IN_SLOT:-}" != 1 ] || return 0
+  TICKET="$QUEUE_DIR/$(date +%s)-$(printf '%07d' $$).ticket"
+  if ! { mkdir -p "$QUEUE_DIR" && echo "$(repo_slug) $(pwd)" > "$TICKET"; } 2>/dev/null; then
+    TICKET=""; echo "ci-local: cannot write $QUEUE_DIR, running without the queue" >&2; return 0
+  fi
+  ( while kill -0 $$ 2>/dev/null; do touch "$TICKET"; sleep "$QUEUE_BEAT"; done ) >/dev/null 2>&1 &
+  BEAT_PID=$!
+  sleep 2 # let runs that started in the same second write their tickets, so all agree on the order
+  while ahead=$(tickets_ahead); [ "$ahead" -ge "$max" ]; do
+    [ "$ahead" = "$last" ] || echo "ci-local: waiting for a free slot ($max at a time on this machine, $ahead ahead)"
+    last=$ahead
+    sleep 5
+  done
+  [ -z "$last" ] || echo "ci-local: got a slot"
+}
+
+queue_leave() {
+  [ -n "$TICKET" ] || return 0
+  kill "$BEAT_PID" 2>/dev/null || true
+  wait "$BEAT_PID" 2>/dev/null || true # so a last touch cannot bring the ticket back
+  rm -f "$TICKET"
+  TICKET=""
+}
+
+require_current_base() {
+  git fetch --quiet origin "$1" || die "git fetch origin $1 failed"
+  git merge-base --is-ancestor "origin/$1" HEAD \
+    || die "HEAD is behind origin/$1: rebase first (git rebase origin/$1)"
+}
+
 attestation_file() { echo "$(git_dir)/ci-local/$1.json"; }
 
 # The repo's gates: `npm run ci:local` when package.json has that script, else the
@@ -99,9 +159,7 @@ upload_run() {
 cmd_run() {
   local base sha only_docs files started tmp status
   base=$(default_branch)
-  git fetch --quiet origin "$base" || die "git fetch origin $base failed"
-  git merge-base --is-ancestor "origin/$base" HEAD \
-    || die "HEAD is behind origin/$base: rebase first (git rebase origin/$base)"
+  require_current_base "$base"
   sha=$(git rev-parse HEAD)
   files=$(git diff --name-only "origin/$base...HEAD")
   only_docs=false
@@ -116,14 +174,21 @@ cmd_run() {
     echo "ci-local: only .md files changed against origin/$base: skipping checks (docs-only)"
     status=skipped-docs-only
   else
+    # shellcheck disable=SC2064
+    trap "queue_leave; rm -f '$(pid_file)'" EXIT
+    queue_enter
+    [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
+    [ "$(git rev-parse HEAD)" = "$sha" ] || die "HEAD moved while waiting for a slot: run again"
+    require_current_base "$base" # the base may have moved while this run waited
     run_gitleaks "$base"
     tmp=$(mktemp -d)
     # shellcheck disable=SC2064
-    trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'; rm -f '$(pid_file)'" EXIT
+    trap "git worktree remove --force '$tmp/wt' >/dev/null 2>&1 || true; rm -rf '$tmp'; rm -f '$(pid_file)'; queue_leave" EXIT
     git worktree add --detach --quiet "$tmp/wt" "$sha"
     local rc=0
     (
       cd "$tmp/wt"
+      export CI_LOCAL_IN_SLOT=1
       if [ "${CI_LOCAL_SKIP_INSTALL:-}" != 1 ]; then
         if [ -f yarn.lock ]; then yarn install --frozen-lockfile
         elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
@@ -131,6 +196,7 @@ cmd_run() {
       fi
       check_gates && run_gates
     ) || rc=$?
+    queue_leave
     # `ci-local stop` killed the gates: that is not a failure of the code, so say so and upload nothing.
     [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
     upload_run "$tmp/wt" "$sha" "$([ "$rc" = 0 ] && echo passed || echo failed)" "$started"
