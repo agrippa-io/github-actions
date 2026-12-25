@@ -28,6 +28,7 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 - Set `CI_SERVICE_URL` (e.g. `http://localhost:4470`) and `CI_SERVICE_KEY` (a `sak_` key with `ci:write`) or `CI_SERVICE_KEY_FILE`. Unset URL: no upload.
 - `CI_REPORT_SUITE` (`unit`, `integration`, `e2e`, `load` or `other`) is sent as the run's `suite`; unset or invalid, the service derives it from the job name.
 - **Best effort:** no key, no `node`, service down, HTTP error or a 10 s timeout (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored; it never fails `run` or the push. Re-posting is safe (idempotent on repo, sha, source, job, attempt).
+- A `reports/ui-run.json` in the worktree (a UI test run) is posted too, with its media from `reports/ui-media/` through presigned URLs; see `ci/actions/ci-report/README.md`.
 - Docs-only runs have no checks and are not uploaded.
 
 Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs`.

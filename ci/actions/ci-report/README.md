@@ -63,3 +63,14 @@ before `ci-local run` does the same (see `ci-local/README.md`).
 `node --test ci/actions/ci-report/test/*.test.mjs` (the poster's tests inject `fetch`). The fixtures in `test/fixtures` are
 real reports (the same tests run under Vitest, Jest and Playwright, with a failure, a skip
 and a todo), with machine paths rewritten.
+
+## UI test runs and their media (ui-test-runs-1 3.3)
+
+When the job left a `reports/ui-run.json` (a `ui-run/v1` from `@agrippa-io/ui-test`'s reporter),
+the action also posts it to `/v1/runs`, then sends its media. The files sit in
+`reports/ui-media/<attachment id>` (override with `CI_UI_MEDIA_DIR`; the report path with
+`CI_UI_RUN_FILE`). For each batch of attachments the action asks `POST /v1/runs/:id/artifacts/uploads`
+for presigned PUT URLs, PUTs the files straight to storage (the service key is not sent there),
+and confirms with `.../artifacts/complete`. A file that was never captured is skipped; a failed PUT
+leaves that attachment without media. Best effort like the rest: it never fails the job.
+`ci-local` runs the same code (`ui-media.mjs`) after its own upload.
