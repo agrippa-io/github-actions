@@ -157,3 +157,45 @@ if wait "$RUN"; then fail "a base that moved during the wait should refuse the r
 grep -q "behind origin/main" "$T/moved.log" || fail "refusal should name the base"
 if CI_LOCAL_PARALLEL=lots "$BIN" run >/dev/null 2>&1; then fail "a bad limit should be refused"; fi
 echo "ok: queue"
+
+# 12. CI_LOCAL_REBASE=1: a run whose base moved while it waited for a slot rebases and goes on with
+# the new head; a rebase that conflicts is aborted and refused, the branch left as it was; so are a
+# dirty checkout and a detached HEAD
+git checkout -q -b rebase-wait origin/main
+echo '{"scripts":{"ci:local":"true"}}' > package.json; echo w > w.txt; git add .; git commit -qm wait
+before=$(git rev-parse HEAD)
+( while :; do touch "$HELD"; sleep 1; done ) & HOLD=$!
+sleep 0.5
+CI_LOCAL_REBASE=1 CI_LOCAL_PARALLEL=1 "$BIN" run >"$T/rebased.log" 2>&1 & RUN=$!
+wait_for_waiting "$T/rebased.log"
+( cd "$T/mover"; git fetch -q origin; git reset -q --hard origin/main; echo y > y.txt; git add .; git commit -qm y; git push -q origin HEAD:main )
+kill "$HOLD"; wait "$HOLD" 2>/dev/null || true; rm -f "$HELD"
+wait "$RUN" || { cat "$T/rebased.log"; fail "CI_LOCAL_REBASE: a base that moved during the wait should be rebased onto, not refused"; }
+grep -q "rebased onto origin/main" "$T/rebased.log" || fail "a rebase should be said"
+after=$(git rev-parse HEAD)
+[ "$after" != "$before" ] || fail "HEAD should have moved to the rebased commit"
+git merge-base --is-ancestor origin/main HEAD || fail "the rebased head should contain the base"
+grep -q '"result":"passed"' ".git/ci-local/$after.json" || fail "the attestation should be for the rebased head"
+[ ! -f ".git/ci-local/$before.json" ] || fail "no attestation for the head from before the rebase"
+
+git checkout -q -b rebase-conflict origin/main
+echo mine > y.txt; git add .; git commit -qm mine
+( cd "$T/mover"; echo theirs > y.txt; git commit -qam theirs; git push -q origin HEAD:main )
+before=$(git rev-parse HEAD)
+if CI_LOCAL_REBASE=1 "$BIN" run >"$T/conflict.log" 2>&1; then fail "a rebase that conflicts should refuse the run"; fi
+grep -q "behind origin/main and does not rebase cleanly" "$T/conflict.log" || fail "a conflict should be named: $(cat "$T/conflict.log")"
+[ "$(git rev-parse HEAD)" = "$before" ] || fail "a conflicting rebase should leave the branch as it was"
+[ -z "$(git status --porcelain)" ] || fail "a conflicting rebase should be aborted"
+[ ! -d "$(git rev-parse --git-path rebase-merge)" ] || fail "no rebase should be left under way"
+
+git checkout -q -b rebase-dirty origin/main~1
+echo d > dirty.txt; git add .; git commit -qm dirty; echo more >> dirty.txt
+if CI_LOCAL_REBASE=1 "$BIN" run >"$T/dirty.log" 2>&1; then fail "a dirty checkout should not be rebased"; fi
+grep -q "uncommitted changes" "$T/dirty.log" || fail "a dirty checkout should be named"
+git checkout -q -- dirty.txt; git checkout -q --detach
+if CI_LOCAL_REBASE=1 "$BIN" run >"$T/detached.log" 2>&1; then fail "a detached HEAD should not be rebased"; fi
+grep -q "is detached" "$T/detached.log" || fail "a detached HEAD should be named"
+git checkout -q rebase-dirty
+CI_LOCAL_REBASE=1 "$BIN" run >"$T/start.log" 2>&1 || { cat "$T/start.log"; fail "CI_LOCAL_REBASE: a branch behind at the start should be rebased"; }
+git merge-base --is-ancestor origin/main HEAD || fail "the branch should contain the base after the run"
+echo "ok: CI_LOCAL_REBASE"
