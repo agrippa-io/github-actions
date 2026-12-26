@@ -102,10 +102,22 @@ queue_leave() {
   TICKET=""
 }
 
+# HEAD must contain origin/<base>. With CI_LOCAL_REBASE=1 a branch that is behind is rebased here
+# instead of being refused, when that is clean: a base that moved while the run waited for a slot
+# no longer costs the wait. A conflict is aborted (the branch is left as it was) and the run is
+# refused, as without it. The caller pushes a rebased branch with --force-with-lease.
 require_current_base() {
+  local behind="HEAD is behind origin/$1"
   git fetch --quiet origin "$1" || die "git fetch origin $1 failed"
-  git merge-base --is-ancestor "origin/$1" HEAD \
-    || die "HEAD is behind origin/$1: rebase first (git rebase origin/$1)"
+  git merge-base --is-ancestor "origin/$1" HEAD && return 0
+  [ "${CI_LOCAL_REBASE:-}" = 1 ] || die "$behind: rebase first (git rebase origin/$1)"
+  git symbolic-ref --quiet HEAD >/dev/null || die "$behind and is detached, so it is not rebased: rebase first (git rebase origin/$1)"
+  [ -z "$(git status --porcelain)" ] || die "$behind and the checkout has uncommitted changes, so it is not rebased: rebase first (git rebase origin/$1)"
+  if ! git -c commit.gpgsign=false rebase --quiet "origin/$1" >/dev/null 2>&1; then
+    git rebase --abort >/dev/null 2>&1 || true
+    die "$behind and does not rebase cleanly: rebase first (git rebase origin/$1)"
+  fi
+  echo "ci-local: rebased onto origin/$1 (CI_LOCAL_REBASE): HEAD is now $(git rev-parse HEAD)"
 }
 
 attestation_file() { echo "$(git_dir)/ci-local/$1.json"; }
@@ -180,6 +192,7 @@ cmd_run() {
     [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
     [ "$(git rev-parse HEAD)" = "$sha" ] || die "HEAD moved while waiting for a slot: run again"
     require_current_base "$base" # the base may have moved while this run waited
+    sha=$(git rev-parse HEAD)    # CI_LOCAL_REBASE: the rebased head is what is checked and attested
     run_gitleaks "$base"
     tmp=$(mktemp -d)
     # shellcheck disable=SC2064
