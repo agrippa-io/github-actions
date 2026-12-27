@@ -20,6 +20,14 @@ ci-local stop         # stop the run in THIS checkout (pid file in its own git d
 - **Workflow gate check** (fu-17): when the repo has `.github/workflows`, `check-gates.mjs` runs before the gates and fails the run for any job that can run on a pull request (`on:` has `pull_request`, `pull_request_target` or `workflow_call`) with no `CI_MODE` in its `if:`. A job is also fine when it `uses:` a local reusable workflow whose jobs are all gated, an `agrippa-io/github-actions` reusable workflow, or `needs:` a gated job (without `always()`). A job that must run in every mode (release flows) carries `# ci-gate: exempt <reason>` on its key line, or the file's first 30 lines for the whole file. `CI_LOCAL_SKIP_GATE_CHECK=1` skips it.
 - Env: `CI_LOCAL_CONTEXT` (default `ci-ok`), `CI_LOCAL_WAIT` (seconds, default 60).
 
+## Drift warning and PR comment (ui-scaffold-1 2.2)
+
+When the repo has an `agrippa-ui.config.json` and `agrippa-ui` installed (`node_modules/.bin`), `run` ends with `agrippa-ui drift --strict`
+in the clean worktree. It is a **warning only** (D4): drift or an error in the check prints a warning and never fails the run or the push.
+The report is kept in `.git/ci-local/<sha>.drift.txt` (+ `.drift.rc`: `0` none, `2` drift). After `post`, ci-local comments the report on the
+branch's open PR (`gh pr comment`), and later runs update that one comment (marker `<!-- agrippa-ui-drift -->`); it says "no drift" once fixed
+and posts nothing if there never was drift. `ci-local drift-comment <sha>` re-posts it. `CI_LOCAL_SKIP_DRIFT=1` skips the check. Best effort: no PR or `gh` failure is reported and ignored.
+
 ## Upload to node-service-ci (local-ci-1 2.3)
 
 After the gates run (passed or failed), `ci-local run` posts a `ci-report/v1` to `$CI_SERVICE_URL/v1/runs`:

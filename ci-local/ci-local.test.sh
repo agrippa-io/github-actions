@@ -211,3 +211,39 @@ git add .; git commit -qm large
 [ -f "$T/large.txt" ] || fail "a large diff with code files should not be skipped as docs-only"
 grep -q '"result":"passed"' ".git/ci-local/$(git rev-parse HEAD).json" || fail "a large diff should be attested as passed"
 echo "ok: large diff is not docs-only"
+
+# Drift (ui-scaffold-1 2.2): a warning only, reported to the PR as one updated comment.
+git checkout -q -b drift origin/main
+echo '{"scripts":{"ci:local":"true"}}' > package.json
+echo '{"panels":{}}' > agrippa-ui.config.json
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\necho "panel rate-card: form is missing: currency"\nexit 2\n' > node_modules/.bin/agrippa-ui; chmod +x node_modules/.bin/agrippa-ui
+git add -f .; git commit -qm drift
+"$BIN" run >"$T/drift.log" 2>&1 || { cat "$T/drift.log"; fail "drift must not fail the run"; }
+grep -q "WARNING drift" "$T/drift.log" || fail "drift should be warned about"
+sha=$(git rev-parse HEAD)
+[ "$(cat ".git/ci-local/$sha.drift.rc")" = 2 ] || fail "drift status not kept"
+grep -q "missing: currency" ".git/ci-local/$sha.drift.txt" || fail "drift report not kept"
+CI_LOCAL_SKIP_DRIFT=1 "$BIN" run >"$T/nodrift.log" 2>&1 || fail "skip run"
+! grep -q "WARNING drift" "$T/nodrift.log" || fail "CI_LOCAL_SKIP_DRIFT should skip"
+
+# the comment: a fake gh records what ci-local posts
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<'GH'
+#!/bin/sh
+echo "$*" >> "$GH_LOG"
+case "$1 $2" in
+  "pr list") echo 7 ;;
+  "pr comment") ;;
+  "api repos/o/r/issues/7/comments") [ -z "$GH_EXISTING" ] || echo 99 ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+git remote set-url origin git@github.com:o/r.git
+export GH_LOG="$T/gh.log"; : > "$GH_LOG"
+(PATH="$T/bin:$PATH" "$BIN" drift-comment "$sha") >"$T/cd.log" 2>&1 || true
+grep -q "^pr comment 7 --repo o/r" "$GH_LOG" || fail "a new drift comment should be posted: $(cat "$GH_LOG") $(cat "$T/cd.log")"
+: > "$GH_LOG"
+(GH_EXISTING=1 PATH="$T/bin:$PATH" "$BIN" drift-comment "$sha") >"$T/cd.log" 2>&1 || true
+grep -q "^api -X PATCH repos/o/r/issues/comments/99" "$GH_LOG" || fail "the earlier comment should be updated: $(cat "$GH_LOG")"
+echo "ok: drift warning and PR comment"
