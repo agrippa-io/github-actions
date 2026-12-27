@@ -100,6 +100,11 @@ a repo's custom gate jobs into the one job (ci-cost-1 fu-13). Both default to
 empty (skipped) and are also skipped, with a log line, when the package defines
 no such script, so a repo can name `contract:check` or `e2e` unconditionally.
 
+`with-ui-tests: true` (ui-test-runs-1 8.4) runs the UI test stage after the
+build with the `ui/actions/run-ui-tests` action and uploads the `ui-run/v1`
+report and media as the artifact `ui-run-<run id>`; this is how a `lean` repo's
+one `verify` job includes the UI tests. `ui-tests-stage` overrides the stage.
+
 `with-docker: true` adds a second job, `verify-docker`, in parallel: it runs
 `docker-script` (default `test:int`) and `smoke-script` (default none) on a
 runner with Docker. It honours the same `CI_MODE` gate.
@@ -204,3 +209,27 @@ build, Trivy, cosign, push by digest, GitOps dispatch), and
 [`MIGRATION.md`](./MIGRATION.md) for the per-consumer playbook (how to
 wire ci.yml + release.yml in a new repo by archetype: npm package /
 frontend app / docker-only service).
+
+## ui-tests.yml (UI test stage in the cloud)
+
+Reusable workflow (ui-test-runs-1 8.4, D17) for repos in `cloud` mode and for
+`main`, `release/**` and tags: checks out, sets up Node, optionally builds
+(`build-script`), runs `agrippa-uitest run --stage <stage>` and uploads
+`test-results/` (`ui-run.json`, screenshots, video) as the artifact
+`ui-run-<run id>` (`-<attempt>` on a re-run) even when the tests fail.
+node-service-ci imports it during its GitHub sync (8.5), so no network path from
+the runner to the developer machine is needed. In `CI_MODE=local` a PR runs
+nothing (the `pr` stage ran in `ci:local`); `force: true` overrides.
+
+`stage` empty derives it: PR `pr`, tag or `release/**` `release`, else `merge`.
+The caller adds `ui-tests` to the `needs` of its `ci-ok` aggregate to block on it.
+The steps live in the composite action `ui/actions/run-ui-tests`, which
+`verify.yml` reuses.
+
+```yaml
+jobs:
+  ui-tests:
+    uses: agrippa-io/github-actions/.github/workflows/ui-tests.yml@v1
+    with: { npm-scope: '@agrippa-io' }
+    secrets: { npm-token: '${{ secrets.NPM_TOKEN }}' }
+```
