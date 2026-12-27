@@ -757,7 +757,12 @@ sync-develop:
 `npm/scripts/check-trusted-publishing.sh [<library>...]` reports, per library,
 whether the repo variable `NPM_TRUSTED_PUBLISHING` is `true` and whether npm has
 a trusted publisher for `release.yml`. With no arguments it checks every
-`packages/*` library of the workspace that has a `release.yml`. It exits 1 and
+`packages/*` library of the workspace that has a `release.yml`, then every
+line of [`trusted-publishers.txt`](scripts/trusted-publishers.txt). That file
+lists the packages another repo or workflow file publishes (`deploy-kit` from
+`agrippa-stack`'s `contract-release.yml`, the `sdk-node-*` packages from
+`sdk-typescript`); both scripts look a bare name up there, and take
+`<package>=<repo>[:<workflow file>]` for one that is not listed. It exits 1 and
 names the libraries that are not ready (then run `setup-trusted-publishing.sh`
 for them), 2 on bad usage. When `npm trust list` needs 2FA (EOTP) or fails
 for another reason, the publisher shows as `unchecked` and the library is named

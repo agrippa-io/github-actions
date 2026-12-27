@@ -1,0 +1,14 @@
+# Packages whose trusted publisher is not "<package>'s own repo + release.yml".
+# One per line: <package>=<repo>[:<workflow file>] (scope and org are implied;
+# the workflow defaults to release.yml). check-trusted-publishing.sh and
+# setup-trusted-publishing.sh look a bare package name up here first, and the
+# check includes every line when run with no arguments.
+deploy-kit=agrippa-stack:contract-release.yml
+sdk-node-auth-service=sdk-typescript
+sdk-node-service-authz=sdk-typescript
+sdk-node-service-docs=sdk-typescript
+sdk-node-service-ai=sdk-typescript
+sdk-node-service-billing=sdk-typescript
+sdk-node-service-catalog=sdk-typescript
+sdk-node-service-invoicing=sdk-typescript
+sdk-node-service-notifications=sdk-typescript
