@@ -168,6 +168,27 @@ upload_run() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(hostname -s)" || true
 }
 
+# Drift between a form and its data model (ui-scaffold-1 2.2, D4): when the repo has an
+# agrippa-ui.config.json and agrippa-ui is installed, `agrippa-ui drift --strict` runs after the
+# gates. A WARNING only: it never fails the run. The report goes to .git/ci-local/<sha>.drift.txt
+# (status in <sha>.drift.rc: 0 none, 2 drift, else could not run) and cmd_post comments it on the PR.
+# CI_LOCAL_SKIP_DRIFT=1 skips it.
+run_drift() {
+  local sha=$1 out rc=0 bin=node_modules/.bin/agrippa-ui
+  [ "${CI_LOCAL_SKIP_DRIFT:-}" != 1 ] && [ -f agrippa-ui.config.json ] || return 0
+  [ -x "$bin" ] || { echo "ci-local: agrippa-ui.config.json found but agrippa-ui is not installed: drift not checked"; return 0; }
+  out="$(git_dir)/ci-local/$sha"
+  mkdir -p "$(dirname "$out")"
+  "$bin" drift --strict >"$out.drift.txt" 2>&1 || rc=$?
+  echo "$rc" > "$out.drift.rc"
+  case "$rc" in
+    0) echo "ci-local: drift: the forms agree with their models" ;;
+    2) echo "ci-local: WARNING drift between a form and its model (not a failure; drift.ignore lists intended differences):"; cat "$out.drift.txt" ;;
+    *) echo "ci-local: WARNING agrippa-ui drift could not run (exit $rc), ignored:"; cat "$out.drift.txt" ;;
+  esac
+  return 0
+}
+
 cmd_run() {
   local base sha only_docs files started tmp status
   base=$(default_branch)
@@ -209,7 +230,7 @@ cmd_run() {
         elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
         fi
       fi
-      check_gates && run_gates
+      check_gates && run_gates && run_drift "$sha"
     ) || rc=$?
     queue_leave
     # `ci-local stop` killed the gates: that is not a failure of the code, so say so and upload nothing.
@@ -257,6 +278,40 @@ cmd_post() {
   gh api -X POST "repos/$slug/statuses/$sha" \
     -f state=success -f context="$CONTEXT" -f description="$desc" --silent
   echo "ci-local: posted $CONTEXT on $sha"
+  comment_drift "$sha" || true
+}
+
+# Comment the drift report on the branch's open PR, once: an earlier comment of ours is updated.
+# Best effort, never fails the post. Nothing to say (no drift, never any) posts nothing.
+comment_drift() {
+  local sha=$1 f rc body branch slug pr id marker='<!-- agrippa-ui-drift -->'
+  f="$(attestation_file "$sha")"; f=${f%.json}
+  [ -f "$f.drift.rc" ] || return 0
+  rc=$(cat "$f.drift.rc")
+  slug=$(repo_slug)
+  branch=$(git rev-parse --abbrev-ref HEAD)
+  pr=$(gh pr list --repo "$slug" --head "$branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)
+  [ -n "$pr" ] || return 0
+  id=$(gh api "repos/$slug/issues/$pr/comments" --paginate --jq "[.[] | select(.body | contains(\"$marker\")) | .id][0] // empty" 2>/dev/null || true)
+  case "$rc" in
+    2) body="$marker
+**agrippa-ui drift** (warning, does not block): a form and its data model disagree at \`${sha:0:7}\`.
+
+\`\`\`
+$(cat "$f.drift.txt")
+\`\`\`
+Fix the form, or list an intended difference in the panel's \`drift.ignore\`." ;;
+    0) [ -n "$id" ] || return 0
+       body="$marker
+**agrippa-ui drift**: no drift at \`${sha:0:7}\`." ;;
+    *) return 0 ;;
+  esac
+  if [ -n "$id" ]; then
+    gh api -X PATCH "repos/$slug/issues/comments/$id" -f body="$body" --silent 2>/dev/null || echo "ci-local: could not update the drift comment" >&2
+  else
+    gh pr comment "$pr" --repo "$slug" --body "$body" >/dev/null 2>&1 || echo "ci-local: could not post the drift comment" >&2
+  fi
+  echo "ci-local: drift comment on PR #$pr"
 }
 
 cmd_push() {
@@ -270,5 +325,6 @@ case "${1:-}" in
   post) shift; cmd_post "$@" ;;
   push) shift; cmd_push "$@" ;;
   stop) cmd_stop ;;
-  *) echo "usage: ci-local run | post <sha> | push [git push args] | stop" >&2; exit 2 ;;
+  drift-comment) shift; comment_drift "$(git rev-parse --verify "${1:?usage: ci-local drift-comment <sha>}^{commit}")" ;;
+  *) echo "usage: ci-local run | post <sha> | push [git push args] | stop | drift-comment <sha>" >&2; exit 2 ;;
 esac
