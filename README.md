@@ -223,6 +223,11 @@ nothing (the `pr` stage ran in `ci:local`); `force: true` overrides.
 
 `stage` empty derives it: PR `pr`, tag or `release/**` `release`, else `merge`.
 The caller adds `ui-tests` to the `needs` of its `ci-ok` aggregate to block on it.
+
+**Dispatched stages** (8.6): copy `ui/templates/uitest.yml` to `.github/workflows/uitest.yml`. It takes
+the `workflow_dispatch` inputs `node-service-ci` sends (`stage`, `trigger`, `commit`, `consumes_kits`,
+`source_repo`) and passes them to `ui-tests.yml` (`consumes-kits` runs only the suites that consume
+those kits: `agrippa-uitest run --stage $stage --consumes $consumes_kits`).
 The steps live in the composite action `ui/actions/run-ui-tests`, which
 `verify.yml` reuses.
 

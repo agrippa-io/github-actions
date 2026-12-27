@@ -17,6 +17,10 @@ name: ui-tests
 #       secrets:
 #         npm-token: ${{ secrets.NPM_TOKEN }}
 #
+# The same workflow serves the local runner pool's `workflow_dispatch` stages (8.6): a repo's
+# `uitest.yml` takes the inputs node-service-ci sends (`stage`, `trigger`, `commit`,
+# `consumes_kits`, `source_repo`) and passes them on; see `ui/templates/uitest.yml`.
+#
 # Add `ui-tests` to the `needs` of the caller's `ci-ok` aggregate to make it block.
 
 on:
@@ -28,6 +32,26 @@ on:
         type: string
       stage:
         description: 'pr, merge, deploy, release, nightly or incident. Empty derives it: PR is pr, a tag or release/** is release, else merge.'
+        required: false
+        type: string
+        default: ''
+      trigger:
+        description: 'What started the run: `push` (a merge) or `schedule` (nightly). Informational; the run record takes it from the event.'
+        required: false
+        type: string
+        default: ''
+      commit:
+        description: Commit sha to test (a `workflow_dispatch` of a merge). Empty tests the ref the caller ran on.
+        required: false
+        type: string
+        default: ''
+      consumes-kits:
+        description: Comma list of kits changed in another repo; runs only the suites that consume them (`--consumes`).
+        required: false
+        type: string
+        default: ''
+      source-repo:
+        description: The repo whose kit changed (with `consumes-kits`). Logged in the job summary.
         required: false
         type: string
         default: ''
@@ -57,7 +81,7 @@ on:
         description: The command that runs the stage (`STAGE` is exported to it).
         required: false
         type: string
-        default: npx agrippa-uitest run --stage "$STAGE"
+        default: npx agrippa-uitest run --stage "$STAGE" ${CONSUMES:+--consumes "$CONSUMES"}
       runner:
         description: Runner label. Empty uses `vars.RUNNER`, then ubuntu-latest.
         required: false
@@ -86,6 +110,15 @@ jobs:
     runs-on: ${{ inputs.runner || vars.RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+
+      - if: ${{ inputs.consumes-kits != '' }}
+        shell: bash
+        env:
+          KITS: ${{ inputs.consumes-kits }}
+          SOURCE: ${{ inputs.source-repo }}
+        run: echo "Suites consuming kits ${KITS} (changed in ${SOURCE:-another repo})" >> "$GITHUB_STEP_SUMMARY"
 
       - id: setup
         uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
@@ -109,5 +142,6 @@ jobs:
         with:
           stage: ${{ inputs.stage }}
           working-directory: ${{ inputs.working-directory }}
+          consumes: ${{ inputs.consumes-kits }}
           command: ${{ inputs.command }}
           retention-days: ${{ inputs.retention-days }}
