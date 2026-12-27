@@ -175,7 +175,9 @@ cmd_run() {
   sha=$(git rev-parse HEAD)
   files=$(git diff --name-only "origin/$base...HEAD")
   only_docs=false
-  if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '\.md$'; then only_docs=true; fi
+  # No pipe here: `grep -q` exits at its first match, and with a list bigger than a pipe buffer the
+  # writer then dies of SIGPIPE, which pipefail turns into "no file that is not .md".
+  if [ -n "$files" ] && ! grep -qv '\.md$' <<<"$files"; then only_docs=true; fi
 
   mkdir -p "$(run_dir)"
   rm -f "$(stop_file)"
