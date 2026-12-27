@@ -147,7 +147,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           INCIDENT: ${{ inputs.incident-id }}
           RELEASE: ${{ inputs.release-id }}
-        run: echo "Dispatched run: request ${REQUEST:--}, tag ${TAG:--}, incident ${INCIDENT:--}, release ${RELEASE:--}" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Dispatched run - request ${REQUEST:--}, tag ${TAG:--}, incident ${INCIDENT:--}, release ${RELEASE:--}" >> "$GITHUB_STEP_SUMMARY"
 
       - id: setup
         uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
