@@ -1,0 +1,104 @@
+name: run-ui-tests
+description: >
+  Run `agrippa-uitest run --stage <stage>` (ui-test-runs-1 8.4) and upload the ui-run/v1 report and
+  its media as ONE workflow artifact, `ui-run-<run id>`, which node-service-ci imports during its
+  GitHub sync (D17). Expects the repo checked out, Node set up and dependencies installed. The
+  artifact is uploaded even when the tests fail, and the step still fails the job.
+inputs:
+  stage:
+    description: >
+      pr, merge, deploy, release, nightly or incident. Empty derives it: a pull request is `pr`,
+      a tag or `release/**` is `release`, anything else (main, manual, schedule) is `merge`.
+    required: false
+    default: ''
+  working-directory:
+    description: Folder holding the package, relative to the repo root.
+    required: false
+    default: .
+  results-dir:
+    description: Where the reporter writes `ui-run.json` and the media (Playwright `outputDir`), relative to working-directory.
+    required: false
+    default: test-results
+  command:
+    description: The command that runs the stage. `STAGE` is exported to it.
+    required: false
+    default: npx agrippa-uitest run --stage "$STAGE"
+  with-playwright:
+    description: Install and cache Playwright Chromium first.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Artifact name. Empty means `ui-run-<run id>` (`-<attempt>` appended on a re-run).
+    required: false
+    default: ''
+  retention-days:
+    description: Days GitHub keeps the artifact (node-service-ci copies it on the next sync).
+    required: false
+    default: '14'
+outputs:
+  stage:
+    description: The stage that ran.
+    value: ${{ steps.stage.outputs.stage }}
+  artifact-name:
+    description: The artifact name.
+    value: ${{ steps.stage.outputs.artifact }}
+runs:
+  using: composite
+  steps:
+    - id: stage
+      shell: bash
+      env:
+        INPUT_STAGE: ${{ inputs.stage }}
+        INPUT_ARTIFACT: ${{ inputs.artifact-name }}
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        RUN_ID: ${{ github.run_id }}
+        ATTEMPT: ${{ github.run_attempt }}
+      run: |
+        stage="$INPUT_STAGE"
+        if [ -z "$stage" ]; then
+          case "$EVENT:$REF" in
+            pull_request*:*) stage=pr ;;
+            *:refs/tags/*|*:refs/heads/release/*) stage=release ;;
+            *) stage=merge ;;
+          esac
+        fi
+        artifact="$INPUT_ARTIFACT"
+        if [ -z "$artifact" ]; then
+          artifact="ui-run-$RUN_ID"
+          [ "$ATTEMPT" = "1" ] || artifact="$artifact-$ATTEMPT"
+        fi
+        echo "stage=$stage" >> "$GITHUB_OUTPUT"
+        echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+
+    - if: ${{ inputs.with-playwright == 'true' }}
+      uses: agrippa-io/github-actions/npm/actions/playwright-cached-chromium@v1
+
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        STAGE: ${{ steps.stage.outputs.stage }}
+        COMMAND: ${{ inputs.command }}
+      run: |
+        set +e
+        bash -c "$COMMAND"
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    - if: ${{ always() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.stage.outputs.artifact }}
+        path: ${{ inputs.working-directory }}/${{ inputs.results-dir }}
+        if-no-files-found: warn
+        retention-days: ${{ inputs.retention-days }}
+
+    - if: ${{ steps.run.outputs.code != '0' }}
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.code }}
+        STAGE: ${{ steps.stage.outputs.stage }}
+      run: |
+        echo "::error::agrippa-uitest run --stage $STAGE exited with $CODE"
+        exit 1

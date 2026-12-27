@@ -1,0 +1,113 @@
+name: ui-tests
+
+# Reusable workflow (ui-test-runs-1 8.4, D17): runs one UI test stage in the cloud and
+# uploads the `ui-run/v1` report and its media as the artifact `ui-run-<run id>`, which
+# node-service-ci imports during its GitHub sync. For `cloud` and `lean` CI modes (PRs) and
+# for main, release/** and tags (always). In `local` mode a PR runs nothing here: the `pr`
+# stage ran inside `ci:local`.
+#
+# The `lean` `verify` job runs the same step itself (`with-ui-tests: true` in verify.yml),
+# so a lean repo calls verify, not this. A `cloud` repo calls this next to verify:
+#
+#   jobs:
+#     ui-tests:
+#       uses: agrippa-io/github-actions/.github/workflows/ui-tests.yml@v1
+#       with:
+#         npm-scope: '@agrippa-io'
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#
+# Add `ui-tests` to the `needs` of the caller's `ci-ok` aggregate to make it block.
+
+on:
+  workflow_call:
+    inputs:
+      npm-scope:
+        description: Private npm scope (e.g. `@agrippa-io`).
+        required: true
+        type: string
+      stage:
+        description: 'pr, merge, deploy, release, nightly or incident. Empty derives it: PR is pr, a tag or release/** is release, else merge.'
+        required: false
+        type: string
+        default: ''
+      node-version-file:
+        required: false
+        type: string
+        default: .nvmrc
+      registry-url:
+        required: false
+        type: string
+        default: https://registry.npmjs.org
+      package-manager:
+        description: '`auto`, `yarn` or `npm`.'
+        required: false
+        type: string
+        default: auto
+      working-directory:
+        required: false
+        type: string
+        default: .
+      build-script:
+        description: package.json script run before the tests when the app must be built. Empty skips it.
+        required: false
+        type: string
+        default: ''
+      command:
+        description: The command that runs the stage (`STAGE` is exported to it).
+        required: false
+        type: string
+        default: npx agrippa-uitest run --stage "$STAGE"
+      runner:
+        description: Runner label. Empty uses `vars.RUNNER`, then ubuntu-latest.
+        required: false
+        type: string
+        default: ''
+      retention-days:
+        required: false
+        type: string
+        default: '14'
+      force:
+        description: Run even in `CI_MODE=local` on a PR.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      npm-token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    name: ui-tests
+    if: ${{ !github.event.pull_request.draft && (inputs.force || vars.CI_MODE != 'local' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    runs-on: ${{ inputs.runner || vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          node-version-file: ${{ inputs.node-version-file }}
+          registry-url: ${{ inputs.registry-url }}
+          npm-token: ${{ secrets.npm-token }}
+          package-manager: ${{ inputs.package-manager }}
+          working-directory: ${{ inputs.working-directory }}
+
+      - if: ${{ inputs.build-script != '' }}
+        name: Build
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+        run: $PM run ${{ inputs.build-script }}
+
+      - uses: agrippa-io/github-actions/ui/actions/run-ui-tests@v1
+        with:
+          stage: ${{ inputs.stage }}
+          working-directory: ${{ inputs.working-directory }}
+          command: ${{ inputs.command }}
+          retention-days: ${{ inputs.retention-days }}

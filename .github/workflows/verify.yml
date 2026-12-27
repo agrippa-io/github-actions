@@ -135,6 +135,16 @@ on:
         required: false
         type: string
         default: ''
+      with-ui-tests:
+        description: 'Run the UI test stage (`agrippa-uitest run --stage`) after the build and upload the ui-run/v1 report and media as the artifact `ui-run-<run id>` (ui-test-runs-1 8.4). This is how the `lean` verify job includes the UI tests.'
+        required: false
+        type: boolean
+        default: false
+      ui-tests-stage:
+        description: pr, merge, release ... Empty derives it from the event (PR is pr, a tag or release/** is release, else merge).
+        required: false
+        type: string
+        default: ''
       force:
         description: Run even in `CI_MODE=local` (the random re-check, ci-cost-1 5.2, sets it on a push to develop).
         required: false
@@ -257,6 +267,13 @@ jobs:
           else
             echo "package.json has no '$SCRIPT' script: skipped"
           fi
+
+      - if: ${{ inputs.with-ui-tests }}
+        uses: agrippa-io/github-actions/ui/actions/run-ui-tests@v1
+        with:
+          stage: ${{ inputs.ui-tests-stage }}
+          working-directory: ${{ inputs.working-directory }}
+          with-playwright: ${{ inputs.with-playwright && 'false' || 'true' }}
 
       - if: ${{ inputs.gitleaks }}
         uses: agrippa-io/github-actions/security/actions/gitleaks@v1
