@@ -764,8 +764,11 @@ lists the packages another repo or workflow file publishes (`deploy-kit` from
 `sdk-typescript`); both scripts look a bare name up there, and take
 `<package>=<repo>[:<workflow file>]` for one that is not listed. It exits 1 and
 names the libraries that are not ready (then run `setup-trusted-publishing.sh`
-for them), 2 on bad usage. When `npm trust list` needs 2FA (EOTP) or fails
-for another reason, the publisher shows as `unchecked` and the library is named
+for them), 2 on bad usage. When `npm trust list` needs 2FA (EOTP), as it does in
+an unattended release, the latest published version stands in: if npm's GitHub
+Actions OIDC user published it, the publisher shows as `proven` and counts as
+ready. Without that proof, or when the check fails for another reason, it shows
+as `unchecked` and the library is named
 under "Could not check", apart from "Not ready" (it is not known to be
 missing). `setup-trusted-publishing.sh` treats npm's 409 "already exists" as set
 up. Read-only; needs `gh` and npm >= 11.15 signed in.

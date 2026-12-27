@@ -7,13 +7,18 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/gh" <<'X'
 #!/usr/bin/env bash
 # gh variable get NPM_TRUSTED_PUBLISHING --repo agrippa-io/<lib>
-case "$5" in agrippa-io/ok|agrippa-io/nopub) echo true;; *) exit 1;; esac
+case "$5" in agrippa-io/ok|agrippa-io/nopub|agrippa-io/otp|agrippa-io/oidc|agrippa-io/offline) echo true;; *) exit 1;; esac
 X
 cat >"$tmp/npm" <<'X'
 #!/usr/bin/env bash
-# npm trust list @agrippa-io/<lib>
+# npm trust list @agrippa-io/<lib>, npm view @agrippa-io/<lib>@latest _npmUser
+if [ "$1" = view ]; then
+  case "$2" in @agrippa-io/oidc@latest|@agrippa-io/oidcnovar@latest|@agrippa-io/offline@latest) echo "GitHub Actions <npm-oidc-no-reply@github.com>";; *) echo "someone <someone@example.com>";; esac
+  exit 0
+fi
 case "$3" in @agrippa-io/ok) echo "github agrippa-io/ok release.yml";; @agrippa-io/novar) echo "github agrippa-io/novar release.yml";;
-  @agrippa-io/kit|@agrippa-io/listed) echo "github agrippa-io/ok other.yml";; @agrippa-io/otp) echo "npm error code EOTP" >&2; exit 1;; *) :;; esac
+  @agrippa-io/kit|@agrippa-io/listed) echo "github agrippa-io/ok other.yml";; @agrippa-io/otp|@agrippa-io/oidc|@agrippa-io/oidcnovar) echo "npm error code EOTP" >&2; exit 1;;
+  @agrippa-io/offline) echo "npm error code ENOTFOUND" >&2; exit 1;; *) :;; esac
 X
 chmod +x "$tmp/gh" "$tmp/npm"
 echo 'listed=ok:other.yml' >"$tmp/map"
@@ -27,6 +32,12 @@ case "$out" in *"Not ready: novar nopub"*) ;; *) echo "FAIL names: $out"; fail=1
 out="$("$script" ok otp 2>&1)"; check "unchecked exit" 1 $?
 case "$out" in *"Could not check"*otp*) ;; *) echo "FAIL unchecked: $out"; fail=1;; esac
 case "$out" in *"Not ready"*) echo "FAIL otp must not be 'Not ready': $out"; fail=1;; esac
+out="$("$script" oidc 2>&1)"; check "2FA asked, latest published by OIDC exit" 0 $?
+case "$out" in *proven*) ;; *) echo "FAIL proven: $out"; fail=1;; esac
+out="$("$script" oidcnovar 2>&1)"; check "proven without the variable exit" 1 $?
+case "$out" in *"Not ready: oidcnovar"*) ;; *) echo "FAIL proven without the variable: $out"; fail=1;; esac
+out="$("$script" offline 2>&1)"; check "other failure stays unchecked exit" 1 $?
+case "$out" in *"Could not check"*offline*) ;; *) echo "FAIL offline: $out"; fail=1;; esac
 "$script" kit=ok:other.yml >/dev/null 2>&1; check "other repo and file exit" 0 $?
 "$script" listed >/dev/null 2>&1; check "name from the map exit" 0 $?
 out="$("$script" kit=ok 2>&1)"; check "wrong workflow file exit" 1 $?
