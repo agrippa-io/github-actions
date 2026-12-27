@@ -12,10 +12,12 @@ X
 cat >"$tmp/npm" <<'X'
 #!/usr/bin/env bash
 # npm trust list @agrippa-io/<lib>
-case "$3" in @agrippa-io/ok|@agrippa-io/novar) echo "github agrippa-io/x release.yml";; @agrippa-io/otp) echo "npm error code EOTP" >&2; exit 1;; *) :;; esac
+case "$3" in @agrippa-io/ok) echo "github agrippa-io/ok release.yml";; @agrippa-io/novar) echo "github agrippa-io/novar release.yml";;
+  @agrippa-io/kit|@agrippa-io/listed) echo "github agrippa-io/ok other.yml";; @agrippa-io/otp) echo "npm error code EOTP" >&2; exit 1;; *) :;; esac
 X
 chmod +x "$tmp/gh" "$tmp/npm"
-export GH_CMD="$tmp/gh" NPM_CMD="$tmp/npm"
+echo 'listed=ok:other.yml' >"$tmp/map"
+export GH_CMD="$tmp/gh" NPM_CMD="$tmp/npm" TRUSTED_PUBLISHERS_FILE="$tmp/map"
 fail=0
 check() { [ "$2" = "$3" ] || { echo "FAIL $1: expected '$2' got '$3'"; fail=1; }; }
 
@@ -25,6 +27,14 @@ case "$out" in *"Not ready: novar nopub"*) ;; *) echo "FAIL names: $out"; fail=1
 out="$("$script" ok otp 2>&1)"; check "unchecked exit" 1 $?
 case "$out" in *"Could not check"*otp*) ;; *) echo "FAIL unchecked: $out"; fail=1;; esac
 case "$out" in *"Not ready"*) echo "FAIL otp must not be 'Not ready': $out"; fail=1;; esac
-WORKSPACE="$tmp" "$script" >/dev/null 2>&1; check "no libs exit" 2 $?
+"$script" kit=ok:other.yml >/dev/null 2>&1; check "other repo and file exit" 0 $?
+"$script" listed >/dev/null 2>&1; check "name from the map exit" 0 $?
+out="$("$script" kit=ok 2>&1)"; check "wrong workflow file exit" 1 $?
+case "$out" in *"Not ready: kit"*) ;; *) echo "FAIL wrong file: $out"; fail=1;; esac
+out="$("$script" kit=nopub:other.yml 2>&1)"; check "wrong repo exit" 1 $?
+out="$(WORKSPACE="$tmp" "$script" 2>&1)"; check "map only exit" 0 $?
+case "$out" in *listed*) ;; *) echo "FAIL map lines not checked: $out"; fail=1;; esac
+"$script" '=x' >/dev/null 2>&1; check "bad argument exit" 2 $?
+WORKSPACE="$tmp" TRUSTED_PUBLISHERS_FILE=/dev/null "$script" >/dev/null 2>&1; check "no libs exit" 2 $?
 [ $fail -eq 0 ] && echo "ok"
 exit $fail

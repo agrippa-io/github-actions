@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Preflight for a release: for each @agrippa-io library, report whether the repo
 # variable NPM_TRUSTED_PUBLISHING is true and whether npm has a trusted publisher
-# for release.yml. Exits 1 and names the libraries that are not ready (fix them
+# for its release workflow (release.yml of its own repo unless
+# trusted-publishers.txt or the argument says otherwise). Exits 1 and names the libraries that are not ready (fix them
 # with setup-trusted-publishing.sh), 2 on bad usage.
 #
 #   npm/scripts/check-trusted-publishing.sh node-events node-http
-#   npm/scripts/check-trusted-publishing.sh        # every packages/* library of the workspace
+#   npm/scripts/check-trusted-publishing.sh deploy-kit        # looked up in trusted-publishers.txt
+#   npm/scripts/check-trusted-publishing.sh pkg=repo:file.yml # a package another repo or workflow publishes
+#   npm/scripts/check-trusted-publishing.sh        # every packages/* library of the workspace,
+#                                                  # then every line of trusted-publishers.txt
 #
 # Read-only. Needs `gh` and npm >= 11.15 signed in (`npm login`). `npm trust
 # list` can ask for 2FA (EOTP); a check that cannot be answered (2FA, no
@@ -13,7 +17,7 @@
 # apart: run `npm trust list` yourself with a one-time password, or sign in
 # with a token that skips 2FA. Unchecked counts as not ready (exit 1).
 # Overrides for tests: NPM_CMD, GH_CMD (words), WORKSPACE (default: three dirs up
-# from github-actions/npm/scripts).
+# from github-actions/npm/scripts), TRUSTED_PUBLISHERS_FILE.
 set -uo pipefail
 
 SCOPE='@agrippa-io'
@@ -23,6 +27,8 @@ VAR='NPM_TRUSTED_PUBLISHING'
 read -r -a NPM <<<"${NPM_CMD:-npx --yes npm@^11.15.0}"
 read -r -a GH <<<"${GH_CMD:-gh}"
 WORKSPACE="${WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+# shellcheck source=npm/scripts/trusted-publishing-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/trusted-publishing-lib.sh"
 
 libs=("$@")
 if [ ${#libs[@]} -eq 0 ]; then
@@ -34,17 +40,20 @@ if [ ${#libs[@]} -eq 0 ]; then
     [ -f "$d/.github/workflows/$WORKFLOW" ] || continue
     libs+=("$(basename "$d")")
   done
+  while IFS= read -r line; do [ -n "$line" ] && libs+=("${line%%=*}"); done < <(tp_map_lines)
 fi
 [ ${#libs[@]} -gt 0 ] || { echo "no libraries to check" >&2; exit 2; }
 
 not_ready=()
 unchecked=()
 printf '%-28s %-10s %s\n' LIBRARY VARIABLE PUBLISHER
-for lib in "${libs[@]}"; do
-  val="$("${GH[@]}" variable get "$VAR" --repo "$ORG/$lib" 2>/dev/null || true)"
+for spec in "${libs[@]}"; do
+  tp_resolve "$spec" || { echo "bad argument: $spec (want <package> or <package>=<repo>[:<workflow file>])" >&2; exit 2; }
+  lib="$TP_PKG"
+  val="$("${GH[@]}" variable get "$VAR" --repo "$ORG/$TP_REPO" 2>/dev/null || true)"
   [ "$val" = "true" ] && var=set || var=missing
   out="$("${NPM[@]}" trust list "$SCOPE/$lib" 2>&1)"; rc=$?
-  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "$WORKFLOW"; then pub=registered
+  if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "$TP_REPO" && printf '%s' "$out" | grep -qF "$TP_WORKFLOW"; then pub=registered
   elif [ $rc -eq 0 ]; then pub=missing
   elif printf '%s' "$out" | grep -qiE 'EOTP|one-time pass|otp'; then pub=unchecked
   elif printf '%s' "$out" | grep -qiE 'E404|not found'; then pub=missing
