@@ -199,3 +199,15 @@ git checkout -q rebase-dirty
 CI_LOCAL_REBASE=1 "$BIN" run >"$T/start.log" 2>&1 || { cat "$T/start.log"; fail "CI_LOCAL_REBASE: a branch behind at the start should be rebased"; }
 git merge-base --is-ancestor origin/main HEAD || fail "the branch should contain the base after the run"
 echo "ok: CI_LOCAL_REBASE"
+
+# A large diff is not docs-only: its file list is bigger than a pipe buffer, so a pipe into
+# `grep -q` (which exits at the first match) ends the writer with SIGPIPE and, under pipefail,
+# used to read as "every file is .md".
+git checkout -q -b large-diff origin/main
+echo "{\"scripts\":{\"ci:local\":\"echo ran > $T/large.txt\"}}" > package.json
+mkdir big; for i in $(seq 1 4000); do : > "big/a-long-file-name-to-fill-the-pipe-buffer-$i.txt"; done
+git add .; git commit -qm large
+"$BIN" run >"$T/large.log" 2>&1 || { cat "$T/large.log"; fail "a large diff should run the gates"; }
+[ -f "$T/large.txt" ] || fail "a large diff with code files should not be skipped as docs-only"
+grep -q '"result":"passed"' ".git/ci-local/$(git rev-parse HEAD).json" || fail "a large diff should be attested as passed"
+echo "ok: large diff is not docs-only"
