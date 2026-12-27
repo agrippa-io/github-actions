@@ -1,0 +1,47 @@
+name: uitest
+
+# The repo's UI-test workflow for dispatched stages (ui-test-runs-1 8.6, fu-5). node-service-ci
+# dispatches it on the local runner pool for the `merge` and `nightly` stages, for reruns, and
+# for a consuming repo when a kit changed elsewhere (`consumes_kits` + `source_repo`).
+# Copy to `.github/workflows/uitest.yml`, set `npm-scope`, keep the runner label.
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: merge or nightly (empty derives it)
+        required: false
+        default: merge
+      trigger:
+        description: push or schedule
+        required: false
+        default: ''
+      commit:
+        description: Commit sha to test (empty tests the dispatched ref)
+        required: false
+        default: ''
+      consumes_kits:
+        description: Comma list of kits changed in another repo; runs only the suites that consume them
+        required: false
+        default: ''
+      source_repo:
+        description: The repo whose kit changed
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    uses: agrippa-io/github-actions/.github/workflows/ui-tests.yml@v1
+    with:
+      npm-scope: '@agrippa-io'
+      stage: ${{ inputs.stage }}
+      trigger: ${{ inputs.trigger }}
+      commit: ${{ inputs.commit }}
+      consumes-kits: ${{ inputs.consumes_kits }}
+      source-repo: ${{ inputs.source_repo }}
+      runner: ${{ vars.RUNNER }}
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}

@@ -19,10 +19,16 @@ inputs:
     description: Where the reporter writes `ui-run.json` and the media (Playwright `outputDir`), relative to working-directory.
     required: false
     default: test-results
-  command:
-    description: The command that runs the stage. `STAGE` is exported to it.
+  consumes:
+    description: >
+      Comma list of kits changed in another repo (the `consumes_kits` dispatch input). Set, the default
+      command runs only the suites that consume them (`--consumes`). `CONSUMES` is exported to the command.
     required: false
-    default: npx agrippa-uitest run --stage "$STAGE"
+    default: ''
+  command:
+    description: The command that runs the stage. `STAGE` and `CONSUMES` are exported to it.
+    required: false
+    default: npx agrippa-uitest run --stage "$STAGE" ${CONSUMES:+--consumes "$CONSUMES"}
   with-playwright:
     description: Install and cache Playwright Chromium first.
     required: false
@@ -79,6 +85,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         STAGE: ${{ steps.stage.outputs.stage }}
+        CONSUMES: ${{ inputs.consumes }}
         COMMAND: ${{ inputs.command }}
       run: |
         set +e
