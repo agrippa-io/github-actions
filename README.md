@@ -238,3 +238,49 @@ jobs:
     with: { npm-scope: '@agrippa-io' }
     secrets: { npm-token: '${{ secrets.NPM_TOKEN }}' }
 ```
+
+## app-ci.yml and library-ci.yml (whole-repo CI in one call)
+
+`project-templates-1` 4.2. A repo's `verify.yml` (app) or `ci.yml` (library) is a `uses:` line and a
+few inputs; the jobs live here, so a CI change is one PR. `CI_MODE`, `RUNNER` and `RUNNER_SMALL` are
+read inside the workflow, so `cloud`, `lean` and `local` give the same jobs and `ci-ok` result as the
+hand-written files. Keep `paths-ignore: ['**/*.md']` on the caller's triggers so a `.md`-only change
+starts no runner.
+
+**`app-ci.yml`** (React / nginx apps): `verify` (lint, typecheck, contract check, build, tests,
+gitleaks, via `verify.yml`), `image` (build and smoke test), `manifest-check`, `ui-tests` (the `pr`
+stage, once `vars.UI_TESTS_CLOUD` is `true`), `ci-ok`, then `publish-docs`, `publish-runbook`
+(`with-runbook: true`) and `cost-inventory`. Required inputs: `name`, `port`.
+
+```yaml
+jobs:
+  ci:
+    uses: agrippa-io/github-actions/.github/workflows/app-ci.yml@v1
+    with:
+      name: react-dev-portal
+      port: 4501
+      docs-name: Developer portal
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}
+      docs-client-secret: ${{ secrets.DOCS_PUBLISH_CLIENT_SECRET }}
+      cost-planner-token: ${{ secrets.COST_PLANNER_TRIGGER_TOKEN }}
+```
+
+**`library-ci.yml`** (private `@agrippa-io` libraries): `lint`, `typecheck`, `test`, an optional
+`test-int` (`test-script`), `build`, `exports-check` (runs `scripts/check-exports.js` after a build),
+`gitleaks`, `ci-ok` and the TypeDoc `publish-docs` dry run. `release.yml` and `release-stage.yml`
+stay in the repo. Required input: `name`.
+
+```yaml
+jobs:
+  ci:
+    uses: agrippa-io/github-actions/.github/workflows/library-ci.yml@v1
+    with:
+      name: '@agrippa-io/node-config'
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}
+      docs-client-secret: ${{ secrets.DOCS_PUBLISH_CLIENT_SECRET }}
+```
+
+Both call their parts at `@v1`; the reusable workflows are tagged and moved to `v1` in
+`project-templates-1` 4.5, and 4.4 adds the test workflows and the `ci-local` gate rule.
