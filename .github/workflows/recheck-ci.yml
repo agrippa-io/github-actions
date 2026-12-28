@@ -1,0 +1,65 @@
+name: recheck-ci
+
+# Reusable workflow (project-templates-1 4.1, D6): the whole `recheck.yml` body of
+# a repo. It reads `vars.CI_RECHECK_RATE` itself, so the repo's file is its
+# trigger and one job. Off while the variable is unset: the job is skipped by
+# `if:` and starts no runner.
+#
+#   on:
+#     push:
+#       branches: [develop]
+#       paths-ignore: ['**/*.md']
+#   permissions:
+#     contents: read
+#     pull-requests: read
+#     statuses: read
+#   jobs:
+#     recheck:
+#       uses: agrippa-io/github-actions/.github/workflows/recheck-ci.yml@v1
+#       with:
+#         with-postgres: true   # only if the repo's own gate passes it
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#         sweep-token: ${{ secrets.SWEEP_TOKEN }}
+
+on:
+  workflow_call:
+    inputs:
+      npm-scope:
+        description: Private npm scope.
+        required: false
+        type: string
+        default: '@agrippa-io'
+      with-postgres:
+        description: Passed to the gate. Set it to what the repo's own CI passes.
+        required: false
+        type: boolean
+        default: false
+      gitleaks:
+        description: Passed to the gate.
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      npm-token:
+        required: true
+      sweep-token:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  recheck:
+    if: ${{ vars.CI_RECHECK_RATE != '' }}
+    uses: agrippa-io/github-actions/.github/workflows/recheck.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      rate: ${{ vars.CI_RECHECK_RATE }}
+      with-postgres: ${{ inputs.with-postgres }}
+      gitleaks: ${{ inputs.gitleaks }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+      sweep-token: ${{ secrets.sweep-token }}
