@@ -1,0 +1,184 @@
+name: library-ci
+
+# Reusable workflow (project-templates-1 4.2, D6): the PR gates of a private @agrippa-io library in
+# one call. The release workflows (release.yml, release-stage.yml) stay in the repo.
+#
+#   lint, typecheck, test   in parallel
+#   build                   after those three
+#   exports-check           every `exports` / `typesVersions` target exists in dist/ (after the build)
+#   gitleaks
+#   ci-ok                   the single check the ruleset requires (`ci-cloud-skipped` in `local` mode on a PR)
+#   publish-docs            TypeDoc JSON dry run on a PR, after the gate, not part of it
+#                           (merges publish from the repo's release.yml)
+#
+# CI_MODE and RUNNER are read here. The caller keeps `paths-ignore: ['**/*.md']` so a `.md`-only
+# change starts no runner.
+#
+#   name: ci
+#   on:
+#     pull_request:
+#       paths-ignore: ['**/*.md']
+#       branches: [develop, 'release/**', main]
+#   concurrency:
+#     group: ci-${{ github.workflow }}-${{ github.ref }}
+#     cancel-in-progress: true
+#   jobs:
+#     ci:
+#       uses: agrippa-io/github-actions/.github/workflows/library-ci.yml@v1
+#       with:
+#         name: '@agrippa-io/node-config'
+#       secrets: inherit
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: The npm package name (`@agrippa-io/<lib>`); sent to the docs platform.
+        required: true
+        type: string
+      npm-scope:
+        required: false
+        type: string
+        default: '@agrippa-io'
+      lint-paths:
+        required: false
+        type: string
+        default: '.'
+      test-command:
+        required: false
+        type: string
+        default: vitest run --coverage
+      test-script:
+        description: Extra package.json script run in its own job (container tests, e.g. `test:int`). Empty skips it.
+        required: false
+        type: string
+        default: ''
+      exports-script:
+        description: Script that checks the built package's exports. Empty skips the job.
+        required: false
+        type: string
+        default: scripts/check-exports.js
+      docs-command:
+        description: Command that writes the TypeDoc JSON. Empty skips publish-docs.
+        required: false
+        type: string
+        default: npm run docs:typedoc
+      docs-spec-path:
+        required: false
+        type: string
+        default: docs/typedoc.json
+    secrets:
+      npm-token:
+        required: true
+      docs-client-secret:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/npm-lint.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      lint-paths: ${{ inputs.lint-paths }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  typecheck:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - run: npm run typecheck
+
+  test:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/npm-test.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      test-command: ${{ inputs.test-command }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  # Container tests (testcontainers; Docker is on the runner). Skipped when `test-script` is empty.
+  test-int:
+    if: ${{ inputs.test-script != '' && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - run: npm run "$TEST_SCRIPT"
+        env:
+          TEST_SCRIPT: ${{ inputs.test-script }}
+
+  build:
+    needs: [lint, typecheck, test, test-int]
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && !cancelled() && !failure() }}
+    uses: agrippa-io/github-actions/.github/workflows/npm-build.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      upload-artifact: false
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  # Builds, then checks every exports / typesVersions target is in dist/ and no `src/...` import is left.
+  exports-check:
+    needs: [lint, typecheck, test]
+    if: ${{ inputs.exports-script != '' && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && !cancelled() && !failure() }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - run: npm run build
+      - run: node "$EXPORTS_SCRIPT"
+        env:
+          EXPORTS_SCRIPT: ${{ inputs.exports-script }}
+
+  gitleaks:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/gitleaks.yml@v1
+
+  ci-ok:
+    name: ${{ (vars.CI_MODE == 'local' && github.event_name == 'pull_request') && 'ci-cloud-skipped' || 'ci-ok' }}
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && always() }}
+    needs: [lint, typecheck, test, test-int, build, exports-check, gitleaks]
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - run: |
+          opt() { [ "$1" = success ] || [ "$1" = skipped ]; }
+          [ "${{ needs.lint.result }}" = success ] \
+            && [ "${{ needs.typecheck.result }}" = success ] \
+            && [ "${{ needs.test.result }}" = success ] \
+            && opt "${{ needs.test-int.result }}" \
+            && [ "${{ needs.build.result }}" = success ] \
+            && opt "${{ needs.exports-check.result }}" \
+            && [ "${{ needs.gitleaks.result }}" = success ]
+
+  # TypeDoc JSON to the docs platform: the pull-request dry run; merges publish from release.yml.
+  publish-docs:
+    if: ${{ inputs.docs-command != '' && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: ci-ok
+    uses: agrippa-io/github-actions/.github/workflows/publish-docs.yml@v1
+    with:
+      kind: library
+      build-command: ${{ inputs.docs-command }}
+      format: typedoc
+      spec-path: ${{ inputs.docs-spec-path }}
+      name: ${{ inputs.name }}
+      dry-run: ${{ github.event_name == 'pull_request' && 'true' || 'auto' }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+      docs-client-secret: ${{ secrets.docs-client-secret }}

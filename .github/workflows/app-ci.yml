@@ -1,0 +1,216 @@
+name: app-ci
+
+# Reusable workflow (project-templates-1 4.2, D6): the whole CI of a React / nginx app in one call,
+# so a repo's `verify.yml` is a `uses:` line and a few inputs. Same jobs and same `ci-ok` result
+# in `cloud`, `lean` and `local` mode as the hand-written files it replaces:
+#
+#   verify          lint, typecheck, contract check, build, tests, gitleaks (verify.yml)
+#   image           build the production image and smoke-test it the way the chart runs it
+#   manifest-check  deploy.yaml against the published deploy-kit
+#   ui-tests        the UI test `pr` stage in the cloud (off until vars.UI_TESTS_CLOUD is `true`)
+#   ci-ok           the single check the ruleset requires (`ci-cloud-skipped` in `local` mode on a PR)
+#   publish-docs, publish-runbook, cost-inventory   after the gate, not part of it
+#
+# CI_MODE, RUNNER and RUNNER_SMALL are read here, as in verify.yml. A `.md`-only change never starts
+# a runner: the caller keeps `paths-ignore: ['**/*.md']` on its triggers.
+#
+#   name: verify
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, ready_for_review]
+#       paths-ignore: ['**/*.md']
+#     push:
+#       paths-ignore: ['**/*.md']
+#       branches: [develop, main]
+#   jobs:
+#     ci:
+#       uses: agrippa-io/github-actions/.github/workflows/app-ci.yml@v1
+#       with:
+#         name: react-dev-portal
+#         port: 4501
+#         docs-name: Developer portal
+#       secrets: inherit
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: The app name; tags the smoke image (`<name>:smoke`).
+        required: true
+        type: string
+      port:
+        description: Port the app listens on (its `PORT` in deploy.yaml).
+        required: true
+        type: number
+      docs-name:
+        description: Display name sent to the docs platform. Defaults to `name`.
+        required: false
+        type: string
+        default: ''
+      npm-scope:
+        required: false
+        type: string
+        default: '@agrippa-io'
+      typecheck-script:
+        description: Script for the typecheck step. Empty skips it (the build typechecks).
+        required: false
+        type: string
+        default: ''
+      contract-script:
+        description: Script that fails on API contract drift, run before the build. Empty skips it.
+        required: false
+        type: string
+        default: contract:check
+      extra-test-script:
+        description: Extra test script after coverage (e.g. `e2e:ci`). Empty skips it.
+        required: false
+        type: string
+        default: ''
+      with-playwright:
+        required: false
+        type: boolean
+        default: false
+      image-secret-name:
+        description: BuildKit secret that carries the npm token into the image build.
+        required: false
+        type: string
+        default: npm_token
+      federation-expose:
+        description: Module Federation expose name for the image smoke test (e.g. `./RunbookApp`). Empty skips the remote checks.
+        required: false
+        type: string
+        default: ''
+      ui-tests-command:
+        description: Command for the cloud UI tests (`STAGE` is exported). Empty uses ui-tests.yml's default.
+        required: false
+        type: string
+        default: ''
+      docs-spec-path:
+        required: false
+        type: string
+        default: docs/app-manifest.json
+      with-runbook:
+        description: Publish runbook.yaml and docs/runbooks to the Run Book service.
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      npm-token:
+        required: true
+      ci-service-key:
+        required: false
+      docs-client-secret:
+        required: false
+      runbooks-client-secret:
+        required: false
+      cost-planner-token:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  manifest-check:
+    if: ${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/manifest-check.yml@v1
+
+  verify:
+    if: ${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
+    uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      typecheck-script: ${{ inputs.typecheck-script }}
+      pre-build-script: ${{ inputs.contract-script }}
+      extra-test-script: ${{ inputs.extra-test-script }}
+      with-playwright: ${{ inputs.with-playwright }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+      ci-service-key: ${{ secrets.ci-service-key }}
+
+  # UI tests in the cloud: `pr` on a PR, `release` on a tag or release/**, `merge` otherwise.
+  ui-tests:
+    if: ${{ vars.UI_TESTS_CLOUD == 'true' && github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
+    uses: agrippa-io/github-actions/.github/workflows/ui-tests.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      command: ${{ inputs.ui-tests-command != '' && inputs.ui-tests-command || 'npx agrippa-uitest run --stage "$STAGE" ${CONSUMES:+--consumes "$CONSUMES"}' }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  # Production image (Dockerfile): built and smoke-tested the way the agrippa-web chart runs it.
+  image:
+    if: ${{ github.event.pull_request.draft != true && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ inputs.name }}:smoke
+          # Private @agrippa-io packages: a BuildKit secret, never in a layer.
+          secrets: |
+            ${{ inputs.image-secret-name }}=${{ secrets.npm-token }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: agrippa-io/github-actions/ci/actions/docker-smoke@v1
+        with:
+          image: ${{ inputs.name }}:smoke
+          port: ${{ inputs.port }}
+          federation-expose: ${{ inputs.federation-expose }}
+
+  # The single stable check the org ruleset requires. Skipped jobs (ui-tests off, develop pushes)
+  # count as passing where they cannot run.
+  ci-ok:
+    name: ${{ (vars.CI_MODE == 'local' && github.event_name == 'pull_request') && 'ci-cloud-skipped' || 'ci-ok' }}
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && github.event.pull_request.draft != true && always() }}
+    needs: [verify, image, manifest-check, ui-tests]
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Check results
+        env:
+          SKIP_OK: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        run: |
+          ok() { [ "$1" = success ] || { [ "$SKIP_OK" = true ] && [ "$1" = skipped ]; }; }
+          ok "${{ needs.verify.result }}" \
+            && ok "${{ needs.image.result }}" \
+            && ok "${{ needs.manifest-check.result }}" \
+            && { [ "${{ needs.ui-tests.result }}" = success ] || [ "${{ needs.ui-tests.result }}" = skipped ]; }
+
+  # Publish the app manifest to the docs platform: a dry run on pull requests, a publish on merges.
+  publish-docs:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: ci-ok
+    uses: agrippa-io/github-actions/.github/workflows/publish-docs.yml@v1
+    with:
+      kind: application
+      install: false
+      format: manifest
+      spec-path: ${{ inputs.docs-spec-path }}
+      name: ${{ inputs.docs-name != '' && inputs.docs-name || inputs.name }}
+      dry-run: ${{ github.event_name == 'pull_request' && 'true' || 'auto' }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+      docs-client-secret: ${{ secrets.docs-client-secret }}
+
+  publish-runbook:
+    if: ${{ inputs.with-runbook && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: ci-ok
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/runbooks/actions/publish-runbook@v1
+        with:
+          api-url: ${{ vars.RUNBOOKS_API_URL }}
+          token-url: ${{ vars.RUNBOOKS_TOKEN_URL }}
+          client-id: ${{ vars.RUNBOOKS_PUBLISH_CLIENT_ID }}
+          client-secret: ${{ secrets.runbooks-client-secret }}
+
+  # Tell the Cost Planner to sync its inventory after a push passes CI. Opt-in: a notice, never red.
+  cost-inventory:
+    if: ${{ github.event_name == 'push' && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: ci-ok
+    uses: agrippa-io/github-actions/.github/workflows/cost-inventory.yml@v1
+    secrets:
+      cost-planner-token: ${{ secrets.cost-planner-token }}
