@@ -4,7 +4,8 @@ description: >
   SDL file / introspection of a local endpoint) to the
   Agrippa docs platform (node-service-docs, docs-platform-0) with
   PUT /sources/:key/versions/:version, with the service's event manifest
-  (docs/events.json) and its recipes (docs/recipes/*.md) when it has them. Run it on merge to develop / main.
+  (docs/events.json) its recipes (docs/recipes/*.md), the D2 sections of its README.md and its
+  dependency manifest (docs/dependencies.json) when it has them. Run it on merge to develop / main.
   200 (same content already published) and 201 (published) both succeed;
   409 (different content under an existing version) fails the step.
 
@@ -84,6 +85,14 @@ inputs:
     description: 'Directory of repo-authored recipes (*.md), relative to working-directory. Defaults to docs/recipes when it has any; "none" sends none.'
     required: false
     default: ''
+  readme:
+    description: 'README whose Overview, Use cases, Usage, User guide, Architecture and Dependencies sections are sent as guide, relative to working-directory. Defaults to README.md when it exists; "none" sends none.'
+    required: false
+    default: ''
+  dependencies:
+    description: 'Dependency manifest sent as dependencies, relative to working-directory. Defaults to docs/dependencies.json when it exists; "none" sends none.'
+    required: false
+    default: ''
   working-directory:
     description: 'Directory holding package.json and the spec.'
     required: false
@@ -138,6 +147,8 @@ runs:
         DOCS_GRAPHQL_DOCUMENT: ${{ inputs.graphql-document }}
         DOCS_EVENTS: ${{ inputs.events }}
         DOCS_RECIPES: ${{ inputs.recipes }}
+        DOCS_README: ${{ inputs.readme }}
+        DOCS_DEPENDENCIES: ${{ inputs.dependencies }}
         DOCS_NOTIFY_REPOS: ${{ inputs.notify-repos }}
         DOCS_NOTIFY_TOKEN: ${{ inputs.notify-token }}
         DOCS_DRY_RUN: ${{ inputs.dry-run }}

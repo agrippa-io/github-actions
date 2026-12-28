@@ -43,6 +43,8 @@ no-op (200, success), different content under the same version fails (409).
 | `graphql-document` | `<graphql>.json` when it exists | JSON object of extra document fields (`info`, `components.securitySchemes`, `security`) merged in; `none` sends none |
 | `events` | `docs/events.json` when it exists | the service's event manifest (topics it produces / consumes); `none` sends none |
 | `recipes` | `docs/recipes` when it has `*.md` | directory of repo-authored recipes, sent as `recipes`; `none` sends none |
+| `readme` | `README.md` when it exists | README whose D2 sections (`Overview`, `Use cases`, `Usage`, `User guide`, `Architecture`, `Dependencies`; level-2 headings, case-insensitive) are sent as `guide: { sections: [{ heading, markdown }] }`, in README order; other headings and `##` lines inside code fences are ignored; `none` sends none (docs-coverage-1 D4) |
+| `dependencies` | `docs/dependencies.json` when it exists | the dependency manifest, sent as `dependencies` exactly as written (a JSON object or array; `docs:check` owns its shape); `none` sends none |
 | `working-directory` | `.` | where `package.json` and the spec live |
 | `notify-repos` | none | `owner/repo` list (comma or space separated) sent a `repository_dispatch` `docs-version-published` with `client_payload { source, version }` when a version is **newly created** (201; not on 200 or a dry run), e.g. the three SDK repos, whose `sync` regenerates on it. A failed dispatch warns and never fails the step |
 | `notify-token` | none | token that may dispatch to `notify-repos` (PAT or app token with `contents: write` on them; the job's `GITHUB_TOKEN` cannot reach other repos) |

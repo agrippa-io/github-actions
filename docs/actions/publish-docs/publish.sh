@@ -27,6 +27,10 @@
 #   DOCS_RECIPES      a directory of repo-authored recipes (docs-platform-0 8.2,
 #                     14.1): every *.md in it is sent as recipes [{ path, markdown }].
 #                     Default: docs/recipes when it has any; `none` sends none
+#   DOCS_README       the README whose D2 sections are sent as guide (docs-coverage-1
+#                     1.5, D4). Default: README.md when it exists; `none` sends none
+#   DOCS_DEPENDENCIES the dependency manifest, sent as dependencies (D4, D5).
+#                     Default: docs/dependencies.json when it exists; `none` sends none
 #   DOCS_GIT_SHA      commit (default GITHUB_SHA)
 #   DOCS_REF_NAME     branch (default GITHUB_REF_NAME)
 #   DOCS_NOTIFY_REPOS  comma/space separated owner/repo list that gets a
@@ -41,7 +45,8 @@
 #   publish.sh --graphql schema.graphql | --graphql-url http://localhost:4370/v1/graphql
 #              [--graphql-endpoint /graphql] [--graphql-document schema.graphql.json]
 #              [--events docs/events.json]
-#              [--recipes docs/recipes] [--dry-run]
+#              [--recipes docs/recipes] [--readme README.md]
+#              [--dependencies docs/dependencies.json] [--dry-run]
 # Writes `outcome`, `version`, `status` to $GITHUB_OUTPUT when set.
 set -euo pipefail
 
@@ -52,7 +57,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --graphql|--graphql-url|--graphql-endpoint|--graphql-document|--events|--recipes)
+    --graphql|--graphql-url|--graphql-endpoint|--graphql-document|--events|--recipes|--readme|--dependencies)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --graphql) DOCS_GRAPHQL="$2" ;;
@@ -61,10 +66,14 @@ while [ $# -gt 0 ]; do
         --graphql-document) DOCS_GRAPHQL_DOCUMENT="$2" ;;
         --events) DOCS_EVENTS="$2" ;;
         --recipes) DOCS_RECIPES="$2" ;;
+        --readme) DOCS_README="$2" ;;
+        --dependencies) DOCS_DEPENDENCIES="$2" ;;
       esac
       shift 2 ;;
     --events=*) DOCS_EVENTS="${1#*=}"; shift ;;
     --recipes=*) DOCS_RECIPES="${1#*=}"; shift ;;
+    --readme=*) DOCS_README="${1#*=}"; shift ;;
+    --dependencies=*) DOCS_DEPENDENCIES="${1#*=}"; shift ;;
     --graphql=*) DOCS_GRAPHQL="${1#*=}"; shift ;;
     --graphql-url=*) DOCS_GRAPHQL_URL="${1#*=}"; shift ;;
     --graphql-endpoint=*) DOCS_GRAPHQL_ENDPOINT="${1#*=}"; shift ;;
@@ -206,6 +215,46 @@ if [ -n "$RECIPES_DIR" ]; then
 fi
 RECIPE_COUNT="$(jq 'length' "$RECIPES")"
 
+# README sections (docs-coverage-1 1.5, D2/D4): the fixed `##` sections of the
+# README, sent as guide { sections: [{ heading, markdown }] } in README order.
+# Explicit path, `none`, or README.md. Only the D2 headings are taken (Overview,
+# Use cases, Usage, User guide, Architecture, Dependencies); a `##` line inside
+# a fenced code block is not a heading. A README with none of them sends no guide.
+README="${DOCS_README:-}"
+if [ -z "$README" ] && [ -f README.md ]; then README=README.md; fi
+[ "$README" = none ] && README=""
+GUIDE="$TMP/guide.json"
+echo '[]' > "$GUIDE"
+if [ -n "$README" ]; then
+  [ -f "$README" ] || die "README not found: $README"
+  jq -Rs '
+    def fixed: ascii_downcase | IN("overview", "use cases", "usage", "user guide", "architecture", "dependencies");
+    def flush: if .cur then .out += [{ heading: .cur, markdown: (.lines | join("\n") | sub("^\n+"; "") | sub("\\s+$"; "")) }] else . end | .cur = null | .lines = [];
+    split("\n")
+    | reduce .[] as $l ({ fence: false, cur: null, lines: [], out: [] };
+        if ($l | test("^ {0,3}(```|~~~)")) then .fence = (.fence | not) | (if .cur then .lines += [$l] else . end)
+        elif .fence then (if .cur then .lines += [$l] else . end)
+        elif ($l | test("^## ")) then
+          ($l | sub("^## +"; "") | sub("[ \t]+#+[ \t]*$"; "") | sub("\\s+$"; "")) as $h
+          | flush | if ($h | fixed) then .cur = $h else . end
+        elif ($l | test("^# ")) then flush
+        else (if .cur then .lines += [$l] else . end) end)
+    | flush | .out' "$README" > "$GUIDE"
+fi
+GUIDE_COUNT="$(jq 'length' "$GUIDE")"
+
+# Dependency manifest (docs-coverage-1 1.5, D4/D5): explicit path, `none`, or
+# docs/dependencies.json. Sent as dependencies, as written; docs:check owns its
+# shape, so this only catches a file that is not JSON object or array.
+DEPS="${DOCS_DEPENDENCIES:-}"
+if [ -z "$DEPS" ] && [ -f docs/dependencies.json ]; then DEPS=docs/dependencies.json; fi
+[ "$DEPS" = none ] && DEPS=""
+if [ -n "$DEPS" ]; then
+  [ -f "$DEPS" ] || die "dependency manifest not found: $DEPS"
+  jq -e 'type == "object" or type == "array"' "$DEPS" > /dev/null 2>&1 \
+    || die "dependency manifest must be a JSON object or array: $DEPS"
+fi
+
 [ -f "$SPEC" ] || die "spec not found: $SPEC"
 jq -e 'type == "object"' "$SPEC" > /dev/null 2>&1 || die "spec is not a JSON object: $SPEC"
 
@@ -236,13 +285,16 @@ jq -n \
   --arg kind "$KIND" --arg name "$NAME" --arg format "$FORMAT" \
   --arg spaceKey "${DOCS_SPACE_KEY:-}" --arg spaceId "${DOCS_SPACE_ID:-}" \
   --arg sha "$SHA" --slurpfile doc "$SPEC" \
-  --slurpfile events "${EVENTS:-/dev/null}" --slurpfile recipes "$RECIPES" '
+  --slurpfile events "${EVENTS:-/dev/null}" --slurpfile recipes "$RECIPES" \
+  --slurpfile guide "$GUIDE" --slurpfile deps "${DEPS:-/dev/null}" '
   { kind: $kind, name: $name, format: $format, document: $doc[0] }
   + (if $spaceKey != "" then { docSpaceKey: $spaceKey } else {} end)
   + (if $spaceId != "" then { docSpaceId: $spaceId } else {} end)
   + (if ($sha | test("^[0-9a-f]{7,40}$")) then { gitSha: $sha } else {} end)
   + (if ($events | length) > 0 then { events: $events[0] } else {} end)
-  + (if ($recipes[0] | length) > 0 then { recipes: $recipes[0] } else {} end)' > "$BODY"
+  + (if ($recipes[0] | length) > 0 then { recipes: $recipes[0] } else {} end)
+  + (if ($guide[0] | length) > 0 then { guide: { sections: $guide[0] } } else {} end)
+  + (if ($deps | length) > 0 then { dependencies: $deps[0] } else {} end)' > "$BODY"
 
 URL="${DOCS_API_URL%/}/sources/$KEY/versions/$VERSION"
 out version "$VERSION"
@@ -250,9 +302,12 @@ out version "$VERSION"
 if [ "${DOCS_DRY_RUN:-false}" = "true" ]; then
   echo "publish-docs (dry run): PUT $URL"
   jq '.document = "<\(.document | tostring | length) bytes>"
-    | if has("recipes") then .recipes |= map({ path, markdown: "<\(.markdown | length) bytes>" }) else . end' "$BODY"
+    | if has("recipes") then .recipes |= map({ path, markdown: "<\(.markdown | length) bytes>" }) else . end
+    | if has("guide") then .guide.sections |= map({ heading, markdown: "<\(.markdown | length) bytes>" }) else . end' "$BODY"
   if [ -n "$EVENTS" ]; then echo "publish-docs (dry run): events from $EVENTS"; fi
   if [ "$RECIPE_COUNT" -gt 0 ]; then echo "publish-docs (dry run): $RECIPE_COUNT recipe(s) from $RECIPES_DIR"; fi
+  if [ "$GUIDE_COUNT" -gt 0 ]; then echo "publish-docs (dry run): $GUIDE_COUNT README section(s) from $README"; fi
+  if [ -n "$DEPS" ]; then echo "publish-docs (dry run): dependencies from $DEPS"; fi
   out outcome dry-run
   exit 0
 fi
@@ -303,7 +358,7 @@ STATUS="$(curl -sS -o "$RESP" -w '%{http_code}' -X PUT "$URL" \
 out status "$STATUS"
 
 case "$STATUS" in
-  201) echo "publish-docs: published $KEY@$VERSION${EVENTS:+ with events from $EVENTS}${RECIPES_DIR:+ and $RECIPE_COUNT recipe(s) from $RECIPES_DIR}"; out outcome created; notify ;;
+  201) echo "publish-docs: published $KEY@$VERSION${EVENTS:+ with events from $EVENTS}${RECIPES_DIR:+ and $RECIPE_COUNT recipe(s) from $RECIPES_DIR}$([ "$GUIDE_COUNT" -gt 0 ] && echo " and $GUIDE_COUNT README section(s)")${DEPS:+ and dependencies from $DEPS}"; out outcome created; notify ;;
   200) echo "publish-docs: $KEY@$VERSION already published with the same content (no-op)"; out outcome unchanged ;;
   422) cat "$RESP" >&2; die "$KEY@$VERSION was refused: a recipe does not parse or references an operation that does not exist (see diagnostics above)" ;;
   409) cat "$RESP" >&2; die "$KEY@$VERSION is already published with different content or events (versions are immutable; bump the version)" ;;
