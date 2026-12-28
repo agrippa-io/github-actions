@@ -200,6 +200,80 @@ rm -r docs other-recipes empty-recipes
 run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rc-absent DOCS_VERSION=1.0.0 && [ "$(last '.body | has("recipes")')" = false ] \
   && pass "no docs/recipes: no recipes sent" || fail "no recipes dir"
 
+# README sections and the dependency manifest (docs-coverage-1 1.5, D4): README.md and
+# docs/dependencies.json by convention, explicit paths, or none.
+mkdir -p docs
+cat > README.md <<'MD'
+# Demo
+
+Intro text outside any section.
+
+## Overview
+
+A demo service. Port 4999.
+
+## Use cases
+
+- Create a thing: a caller gets an id.
+
+## Usage
+
+```bash
+## not a heading
+curl localhost:4999
+```
+
+## Changelog
+
+Not a D2 section.
+
+## Architecture ##
+
+```mermaid
+graph TD
+```
+
+## Dependencies
+
+| Dependency | Kind |
+|---|---|
+| postgres | datastore |
+MD
+echo '{"dependencies":[{"name":"postgres","kind":"datastore","purpose":"state","env":"DATABASE_URL"}]}' > docs/dependencies.json
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-default DOCS_VERSION=1.0.0 \
+  && [ "$(last '.body.guide.sections | map(.heading) | join(",")')" = "Overview,Use cases,Usage,Architecture,Dependencies" ] \
+  && [ "$(last '.body.guide.sections[0].markdown')" = "A demo service. Port 4999." ] \
+  && [ "$(last '.body.guide.sections[2].markdown | contains("## not a heading")')" = true ] \
+  && [ "$(last '.body.guide.sections | map(.markdown) | any(contains("Not a D2 section") or contains("Intro text"))')" = false ] \
+  && [ "$(last '.body.dependencies.dependencies[0].env')" = DATABASE_URL ] \
+  && grep -q "and 5 README section(s) and dependencies from docs/dependencies.json" "$WORK/stdout" \
+  && pass "README.md D2 sections (fence-aware, fixed headings only) and docs/dependencies.json sent by default" || fail "default guide"
+
+cp README.md alt-README.md; echo '[{"name":"redis"}]' > alt-deps.json
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-env DOCS_VERSION=1.0.0 DOCS_README=alt-README.md DOCS_DEPENDENCIES=alt-deps.json \
+  && [ "$(last '.body.dependencies[0].name')" = redis ] && [ "$(last '.body.guide.sections | length')" = 5 ] \
+  && pass "readme and dependencies inputs (env) override the defaults" || fail "guide env"
+run_args DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-flag DOCS_VERSION=1.0.0 -- --readme alt-README.md --dependencies=alt-deps.json \
+  && [ "$(last '.body.dependencies[0].name')" = redis ] && pass "--readme and --dependencies flags" || fail "guide flags"
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-none DOCS_VERSION=1.0.0 DOCS_README=none DOCS_DEPENDENCIES=none \
+  && [ "$(last '.body | has("guide") or has("dependencies")')" = false ] && pass "readme / dependencies none: nothing sent" || fail "guide none"
+run DOCS_DRY_RUN=true DOCS_SOURCE_KEY=rd-dry DOCS_VERSION=1.0.0 && grep -q "5 README section(s) from README.md" "$WORK/stdout" \
+  && grep -q '"heading": "Use cases"' "$WORK/stdout" && ! grep -q 'A demo service' "$WORK/stdout" \
+  && grep -q "dependencies from docs/dependencies.json" "$WORK/stdout" && pass "dry run lists the sections, not their text" || fail "guide dry run"
+
+printf '# Demo\n\n## Changelog\n\nx\n' > README.md
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-nosec DOCS_VERSION=1.0.0 DOCS_DEPENDENCIES=none \
+  && [ "$(last '.body | has("guide")')" = false ] && pass "README with no D2 section: no guide sent" || fail "no sections"
+if run DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 DOCS_README=missing.md; then fail "missing README should fail"; else grep -q "README not found" "$WORK/stderr" && pass "missing README" || fail "missing README message"; fi
+if run DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 DOCS_DEPENDENCIES=missing.json; then fail "missing manifest should fail"; else grep -q "dependency manifest not found" "$WORK/stderr" && pass "missing dependency manifest" || fail "missing manifest message"; fi
+for bad in '"x"' '3' 'not json'; do
+  echo "$bad" > bad-deps.json
+  if run DOCS_TOKEN=good-token DOCS_VERSION=1.0.0 DOCS_DEPENDENCIES=bad-deps.json; then fail "bad manifest $bad should fail"; else grep -q "must be a JSON object or array" "$WORK/stderr" && pass "bad dependency manifest refused: $bad" || fail "bad manifest message: $bad"; fi
+done
+rm -r docs README.md alt-README.md alt-deps.json bad-deps.json
+run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=rd-absent DOCS_VERSION=1.0.0 && [ "$(last '.body | has("guide") or has("dependencies")')" = false ] \
+  && pass "no README.md or docs/dependencies.json: nothing sent" || fail "no guide files"
+
 rm package.json
 if run DOCS_TOKEN=good-token; then fail "no key should fail"; else grep -q "source-key is required" "$WORK/stderr" && pass "no package.json: key required" || fail "key message"; fi
 run DOCS_TOKEN=good-token DOCS_SOURCE_KEY=spec-only DOCS_REF_NAME=main && [ "$(output version)" = 0.9.0 ] \
