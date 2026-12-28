@@ -47,6 +47,21 @@ test('ungated callee leaks to its caller; always() defeats needs', () => {
   assert.match(p, /caller\.yml: job 'b'/)
 })
 
+for (const kind of ['service', 'app', 'library']) {
+  const call = `on: pull_request\njobs:\n  ci:\n    uses: agrippa-io/github-actions/.github/workflows/${kind}-ci.yml@v1\n    with:\n      name: x\n    secrets: inherit\n`
+
+  test(`${kind}-ci: a job that only calls it is accepted in a consumer repo`, () => {
+    assert.deepEqual(check(repo({ 'ci.yml': call })), [])
+  })
+
+  test(`${kind}-ci: a call is gated when the callee is gated, and flagged when it is not`, () => {
+    const gated = repo({ 'ci.yml': call, [`${kind}-ci.yml`]: 'on:\n  workflow_call:\njobs:\n  x:\n    ' + GATE + '\n    runs-on: y\n' })
+    assert.deepEqual(check(gated), [])
+    const leaky = repo({ 'ci.yml': call, [`${kind}-ci.yml`]: 'on:\n  workflow_call:\njobs:\n  x:\n    runs-on: y\n' })
+    assert.match(check(leaky).join('\n'), /ci\.yml: job 'ci'/)
+  })
+}
+
 test('no workflows directory: nothing to report', () => {
   assert.deepEqual(check(mkdtempSync(join(tmpdir(), 'gates-'))), [])
 })

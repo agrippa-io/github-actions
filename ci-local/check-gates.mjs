@@ -79,7 +79,12 @@ export function check(root) {
     if (/CI_MODE/.test(cond)) return true
     const uses = (job.keys.uses || '').trim().replace(/^['"]|['"]$/g, '')
     if (uses.startsWith('./.github/workflows/') && wfGated(uses.split('/').pop().split('@')[0], seen)) return true
-    if (uses.startsWith('agrippa-io/github-actions/.github/workflows/')) return true
+    if (uses.startsWith('agrippa-io/github-actions/.github/workflows/')) {
+      // A call of one of this repo's reusable workflows (service-ci, app-ci, library-ci, ...) is
+      // gated when that workflow is; in any other repo the callee is checked here, so accept it.
+      const callee = uses.split('/').pop().split('@')[0]
+      return callee in wfs ? wfGated(callee, seen) : true
+    }
     if (!/always\(\)|cancelled\(\)|failure\(\)/.test(cond)) {
       const wf = wfs[f]
       if (needsOf(job).some((n) => wf.jobs[n] && n !== job.name && jobGated(f, wf.jobs[n], seen.concat(job.name)))) return true

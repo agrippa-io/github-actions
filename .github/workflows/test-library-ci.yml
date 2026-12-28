@@ -1,0 +1,28 @@
+name: test-library-ci
+
+# Self-test for the reusable library-ci workflow (project-templates-1 4.4): its workflow_call contract,
+# the CI_MODE gate on every job, and that the caller documented in its header passes check-gates.
+# Runs node only; the workflow itself cannot run end to end here (it needs a consumer repo).
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/library-ci.yml
+      - .github/workflows/test-library-ci.yml
+      - ci-local/check-gates.mjs
+      - ci-local/reusable-ci.test.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: KIND=library node --test ci-local/reusable-ci.test.mjs ci-local/check-gates.test.mjs
