@@ -37,6 +37,12 @@ inputs:
     description: Artifact name. Empty means `ui-run-<run id>` (`-<attempt>` appended on a re-run).
     required: false
     default: ''
+  request-id:
+    description: >
+      The `request_id` dispatch input (node-service-ci's `ui_run_request` id). Set, the default artifact name
+      ends `-rq-<request id>`, which node-service-ci reads to link the imported run to its request.
+    required: false
+    default: ''
   retention-days:
     description: Days GitHub keeps the artifact (node-service-ci copies it on the next sync).
     required: false
@@ -56,6 +62,7 @@ runs:
       env:
         INPUT_STAGE: ${{ inputs.stage }}
         INPUT_ARTIFACT: ${{ inputs.artifact-name }}
+        INPUT_REQUEST: ${{ inputs.request-id }}
         EVENT: ${{ github.event_name }}
         REF: ${{ github.ref }}
         RUN_ID: ${{ github.run_id }}
@@ -73,6 +80,11 @@ runs:
         if [ -z "$artifact" ]; then
           artifact="ui-run-$RUN_ID"
           [ "$ATTEMPT" = "1" ] || artifact="$artifact-$ATTEMPT"
+          # A dispatched run names its request, so the importer can link the run to it.
+          case "$INPUT_REQUEST" in
+            ''|*[!0-9a-fA-F-]*) ;;
+            *) artifact="$artifact-rq-$INPUT_REQUEST" ;;
+          esac
         fi
         echo "stage=$stage" >> "$GITHUB_OUTPUT"
         echo "artifact=$artifact" >> "$GITHUB_OUTPUT"

@@ -19,7 +19,7 @@ name: ui-tests
 #
 # The same workflow serves the local runner pool's `workflow_dispatch` stages (8.6): a repo's
 # `uitest.yml` takes the inputs node-service-ci sends (`stage`, `trigger`, `commit`,
-# `consumes_kits`, `source_repo`) and passes them on; see `ui/templates/uitest.yml`.
+# `consumes_kits`, `source_repo`, plus `tag`, `request_id`, `incident_id`, `release_id` for a dispatch from ops) and passes them on; see `ui/templates/uitest.yml`.
 #
 # Add `ui-tests` to the `needs` of the caller's `ci-ok` aggregate to make it block.
 
@@ -52,6 +52,26 @@ on:
         default: ''
       source-repo:
         description: The repo whose kit changed (with `consumes-kits`). Logged in the job summary.
+        required: false
+        type: string
+        default: ''
+      request-id:
+        description: The `ui_run_request` id node-service-ci dispatched with (`request_id`). Names the artifact `...-rq-<id>` so the imported run links to it.
+        required: false
+        type: string
+        default: ''
+      tag:
+        description: Image tag a deploy or verify run tests (`tag` dispatch input). Logged in the job summary.
+        required: false
+        type: string
+        default: ''
+      incident-id:
+        description: The incident a verify run belongs to (`incident_id`). Logged in the job summary.
+        required: false
+        type: string
+        default: ''
+      release-id:
+        description: The release a run is evidence for (`release_id`). Logged in the job summary.
         required: false
         type: string
         default: ''
@@ -120,6 +140,15 @@ jobs:
           SOURCE: ${{ inputs.source-repo }}
         run: echo "Suites consuming kits ${KITS} (changed in ${SOURCE:-another repo})" >> "$GITHUB_STEP_SUMMARY"
 
+      - if: ${{ inputs.request-id != '' || inputs.tag != '' || inputs.incident-id != '' || inputs.release-id != '' }}
+        shell: bash
+        env:
+          REQUEST: ${{ inputs.request-id }}
+          TAG: ${{ inputs.tag }}
+          INCIDENT: ${{ inputs.incident-id }}
+          RELEASE: ${{ inputs.release-id }}
+        run: echo "Dispatched run - request ${REQUEST:--}, tag ${TAG:--}, incident ${INCIDENT:--}, release ${RELEASE:--}" >> "$GITHUB_STEP_SUMMARY"
+
       - id: setup
         uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
         with:
@@ -143,5 +172,6 @@ jobs:
           stage: ${{ inputs.stage }}
           working-directory: ${{ inputs.working-directory }}
           consumes: ${{ inputs.consumes-kits }}
+          request-id: ${{ inputs.request-id }}
           command: ${{ inputs.command }}
           retention-days: ${{ inputs.retention-days }}

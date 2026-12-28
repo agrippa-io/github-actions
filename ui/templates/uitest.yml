@@ -28,6 +28,22 @@ on:
         description: The repo whose kit changed
         required: false
         default: ''
+      tag:
+        description: Image tag a deploy or verify run tests
+        required: false
+        default: ''
+      request_id:
+        description: The ui_run_request id node-service-ci dispatched with; the imported run links to it
+        required: false
+        default: ''
+      incident_id:
+        description: The incident a verify run belongs to
+        required: false
+        default: ''
+      release_id:
+        description: The release the run is evidence for
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -42,6 +58,10 @@ jobs:
       commit: ${{ inputs.commit }}
       consumes-kits: ${{ inputs.consumes_kits }}
       source-repo: ${{ inputs.source_repo }}
+      request-id: ${{ inputs.request_id }}
+      tag: ${{ inputs.tag }}
+      incident-id: ${{ inputs.incident_id }}
+      release-id: ${{ inputs.release_id }}
       runner: ${{ vars.RUNNER }}
     secrets:
       npm-token: ${{ secrets.NPM_TOKEN }}
