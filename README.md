@@ -163,6 +163,28 @@ When `with-docker` is true, `needs` and the check must also cover the
 `verify` job's inner jobs: both run inside the one `verify` call, so
 `needs.verify.result` already reflects both.
 
+## service-ci.yml, image-ci.yml, recheck-ci.yml (project-templates-1 4.1)
+
+The whole body of a service's `ci.yml`, `image.yml` and `recheck.yml`, so a CI
+change is one PR here instead of one per repo. The caller keeps its triggers
+(with `paths-ignore: ['**/*.md']`, so a `.md`-only change starts no runner) and
+calls the workflow at `@v1`; each file's header carries the full caller.
+
+- **`service-ci.yml`**: lint, typecheck, coverage (`with-postgres`), build,
+  gitleaks, runbook URLs, docs-version guard, manifest check, then `gate`, then
+  publish-docs, publish-runbook and cost-inventory. Inputs: `name` (required),
+  `npm-scope`, `with-postgres`, `test-command`, `lint-paths`,
+  `docs-build-command`, `docs-version-guard`, `runbook-urls`. `CI_MODE`,
+  `RUNNER` and `RUNNER_SMALL` are read inside. A job of a reusable workflow is
+  named `<caller job> / <job>` and the ruleset needs the bare `ci-ok`, so the
+  caller keeps a one-job `ci-ok` that reads `needs.ci.outputs.ok` and names
+  itself `ci-cloud-skipped` in `local` mode on a pull request.
+- **`image-ci.yml`**: `image-build.yml` with the workload conventions. Inputs:
+  `name` (required), `migrations-dir`, `context`, `dockerfile`, `push-branch`.
+  The caller grants `packages: write` and `id-token: write`.
+- **`recheck-ci.yml`**: `recheck.yml` that reads `vars.CI_RECHECK_RATE` itself.
+  Inputs: `with-postgres`, `gitleaks`, `npm-scope`.
+
 ## Versioning
 
 Consumers pin by git tag, never by branch. Cut a major-version tag (`v1`)

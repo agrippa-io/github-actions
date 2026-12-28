@@ -1,0 +1,280 @@
+name: service-ci
+
+# Reusable workflow (project-templates-1 4.1, D6): the whole `ci.yml` body of a
+# service made from node-service-template. The repo's workflow shrinks to its
+# triggers and two jobs, and a CI change is one PR here instead of one per repo.
+#
+# Jobs: lint, typecheck, test (coverage, optional Postgres), build, gitleaks,
+# runbook-urls, docs-version (PRs into main / release/**), manifest-check, then
+# the `gate`, then publish-docs, publish-runbook and cost-inventory after it.
+#
+# CI_MODE, RUNNER and RUNNER_SMALL are read here, as verify.yml does: in `local`
+# mode a pull request runs nothing (its `ci-ok` is the commit status `ci-local`
+# posts). A change that touches only `.md` files starts no runner because the
+# caller's triggers carry `paths-ignore: ['**/*.md']`.
+#
+# The org ruleset requires the bare check `ci-ok`, and a job of a reusable
+# workflow is named `<caller job> / <job>`. So `gate` reports the result and the
+# caller keeps a one-job `ci-ok` that needs the call:
+#
+#   on:
+#     pull_request:
+#       paths-ignore: ['**/*.md']
+#       branches: [develop, 'release/**', main]
+#     push:
+#       paths-ignore: ['**/*.md']
+#       branches: [develop, 'release/**', main]
+#   concurrency:
+#     group: ci-${{ github.workflow }}-${{ github.ref }}
+#     cancel-in-progress: true
+#   jobs:
+#     ci:
+#       if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+#       uses: agrippa-io/github-actions/.github/workflows/service-ci.yml@v1
+#       with:
+#         name: node-service-template
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#         docs-client-secret: ${{ secrets.DOCS_PUBLISH_CLIENT_SECRET }}
+#         runbooks-publish-client-secret: ${{ secrets.RUNBOOKS_PUBLISH_CLIENT_SECRET }}
+#         cost-planner-token: ${{ secrets.COST_PLANNER_TRIGGER_TOKEN }}
+#     ci-ok:
+#       name: ${{ (vars.CI_MODE == 'local' && github.event_name == 'pull_request') && 'ci-cloud-skipped' || 'ci-ok' }}
+#       if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && always() }}
+#       needs: [ci]
+#       runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+#       steps:
+#         - run: '[ "${{ needs.ci.outputs.ok }}" = "true" ]'
+#
+# Every nested workflow is called at `@v1`, the ref the repo calls this one at.
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: 'The service name, which is the run book source key (`check-runbook-urls`).'
+        required: true
+        type: string
+      npm-scope:
+        description: Private npm scope.
+        required: false
+        type: string
+        default: '@agrippa-io'
+      with-postgres:
+        description: Start a throwaway Postgres for the coverage run (the datastore the tests use).
+        required: false
+        type: boolean
+        default: true
+      test-command:
+        description: Binary and arguments of the coverage run.
+        required: false
+        type: string
+        default: 'vitest run --coverage'
+      lint-paths:
+        description: Paths passed to the linter.
+        required: false
+        type: string
+        default: '.'
+      docs-build-command:
+        description: Command that generates the OpenAPI document for publish-docs.
+        required: false
+        type: string
+        default: npm run openapi:generate
+      docs-version-guard:
+        description: Refuse a changed docs document under an unchanged package.json version on a PR into main / release/**.
+        required: false
+        type: boolean
+        default: true
+      runbook-urls:
+        description: Check that every Grafana alert rule carries its generated runbook_url.
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      npm-token:
+        required: false
+      docs-client-secret:
+        required: false
+      runbooks-publish-client-secret:
+        required: false
+      cost-planner-token:
+        required: false
+    outputs:
+      ok:
+        description: '`true` when every gating job passed (docs-version and runbook-urls may be skipped).'
+        value: ${{ jobs.gate.outputs.ok }}
+
+jobs:
+  lint:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/npm-lint.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      lint-paths: ${{ inputs.lint-paths }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  typecheck:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - run: npm run typecheck
+
+  test:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/npm-test.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      test-command: ${{ inputs.test-command }}
+      with-postgres: ${{ inputs.with-postgres }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  build:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: [lint, typecheck, test]
+    uses: agrippa-io/github-actions/.github/workflows/npm-build.yml@v1
+    with:
+      npm-scope: ${{ inputs.npm-scope }}
+      upload-artifact: false
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+
+  gitleaks:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/gitleaks.yml@v1
+
+  # Every provisioned Grafana alert rule carries its generated runbook_url
+  # (runbooks-0 4.3). Fix a failure with `node agrippa-runbook.cjs annotate
+  # --source <name>` (github-actions runbooks/README.md, check-runbook-urls).
+  runbook-urls:
+    if: ${{ inputs.runbook-urls && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/runbooks/actions/check-runbook-urls@v1
+        with:
+          source: ${{ inputs.name }}
+
+  # Docs versions are immutable: a merge to main publishes the docs under the
+  # package.json version (publish-docs below), and a different document under a
+  # version already published is refused (409). A pull request into main that
+  # changes what is published (openapi.json, docs/events.json, docs/recipes)
+  # must bump the package.json version. It builds the document on the base
+  # branch too, so a route change counts even where openapi.json is not committed.
+  docs-version:
+    if: ${{ inputs.docs-version-guard && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'release/'))) }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - name: A changed docs document needs a version bump
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          NODE_AUTH_TOKEN: ${{ secrets.npm-token }}
+        run: |
+          # Everything publish-docs sends, as one hash.
+          snapshot() {
+            npm run -s openapi:generate >/dev/null
+            for f in openapi.json docs/events.json docs/recipes/*.md; do
+              if [ -f "$f" ]; then echo "== $f"; cat "$f"; fi
+            done | sha256sum | cut -d' ' -f1
+          }
+          head_version=$(jq -r .version package.json)
+          head_docs=$(snapshot)
+          git fetch -q --depth=1 origin "$BASE_REF"
+          git worktree add -q --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          cd "$RUNNER_TEMP/base" || exit 1
+          npm ci --no-audit --no-fund >/dev/null
+          base_version=$(jq -r .version package.json)
+          base_docs=$(snapshot)
+          echo "base $BASE_REF: $base_version ($base_docs); head: $head_version ($head_docs)"
+          if [ "$head_docs" != "$base_docs" ] && [ "$head_version" = "$base_version" ]; then
+            echo "::error file=package.json::The docs document (openapi.json, docs/events.json or docs/recipes) changed but the version is still $head_version. Main publishes it under the package.json version and published versions are immutable (409), so bump it: npm version patch --no-git-tag-version (minor for new endpoints)."
+            exit 1
+          fi
+
+  # Validate deploy.yaml with the published deploy-kit (deploy-kit-1 3.6).
+  manifest-check:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/manifest-check.yml@v1
+
+  # The result of the gate: every job above passed (docs-version and
+  # runbook-urls may be skipped when their input or event says so). The caller's
+  # bare `ci-ok` reads `outputs.ok`.
+  gate:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && always() }}
+    needs: [lint, typecheck, test, build, gitleaks, runbook-urls, docs-version, manifest-check]
+    runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
+    outputs:
+      ok: ${{ steps.result.outputs.ok }}
+    steps:
+      - id: result
+        env:
+          LINT: ${{ needs.lint.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+          RUNBOOK: ${{ needs.runbook-urls.result }}
+          DOCS: ${{ needs.docs-version.result }}
+          MANIFEST: ${{ needs.manifest-check.result }}
+        run: |
+          ok=true
+          for r in "$LINT" "$TYPECHECK" "$TEST" "$BUILD" "$GITLEAKS" "$MANIFEST"; do
+            [ "$r" = "success" ] || ok=false
+          done
+          for r in "$DOCS" "$RUNBOOK"; do
+            [ "$r" = "success" ] || [ "$r" = "skipped" ] || ok=false
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          [ "$ok" = "true" ]
+
+  # Publish the OpenAPI spec (plus docs/events.json and docs/recipes when
+  # present) to the docs platform (docs-platform-0 14.1). Runs after the gate.
+  publish-docs:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: gate
+    uses: agrippa-io/github-actions/.github/workflows/publish-docs.yml@v1
+    with:
+      build-command: ${{ inputs.docs-build-command }}
+      # Dry run on pull requests; on merges it publishes once vars.DOCS_API_URL
+      # and the docs credentials exist (until then it dry-runs with a notice).
+      dry-run: ${{ github.event_name == 'pull_request' && 'true' || 'auto' }}
+    secrets:
+      npm-token: ${{ secrets.npm-token }}
+      docs-client-secret: ${{ secrets.docs-client-secret }}
+
+  # Publish this service's run book (runbook.yaml + docs/runbooks/*.md) to the
+  # Run Book service (runbooks-0 2.7). Pull requests: lint only. Pushes to main:
+  # lint, then PUT. With no vars.RUNBOOKS_API_URL or credentials it skips with a
+  # notice and succeeds.
+  publish-runbook:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    needs: gate
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agrippa-io/github-actions/runbooks/actions/publish-runbook@v1
+        with:
+          api-url: ${{ vars.RUNBOOKS_API_URL }}
+          token-url: ${{ vars.RUNBOOKS_TOKEN_URL }}
+          client-id: ${{ vars.RUNBOOKS_PUBLISH_CLIENT_ID }}
+          client-secret: ${{ secrets.runbooks-publish-client-secret }}
+
+  # Tell the Cost Planner to sync its inventory after a push passes CI. Opt-in:
+  # without vars.COST_PLANNER_URL and the trigger token it prints a notice.
+  cost-inventory:
+    needs: gate
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && (github.event_name == 'push') }}
+    uses: agrippa-io/github-actions/.github/workflows/cost-inventory.yml@v1
+    secrets:
+      cost-planner-token: ${{ secrets.cost-planner-token }}

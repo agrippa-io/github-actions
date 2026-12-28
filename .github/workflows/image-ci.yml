@@ -1,0 +1,109 @@
+name: image-ci
+
+# Reusable workflow (project-templates-1 4.1, D6): the whole `image.yml` body of a
+# service or app. It adds the CI_MODE gate and the workload conventions to
+# image-build.yml: the npm token as a BuildKit secret, `push` only on main, and
+# `migrations-dir` for a service with Drizzle migrations.
+#
+#   pull request: build linux/amd64 and Trivy-scan (nothing is pushed)
+#   push to main: scan, push by digest, sign, dispatch image-built to agrippa-stack
+#
+# The caller grants the permissions the nested workflow needs (a called workflow
+# cannot raise them):
+#
+#   on:
+#     push:
+#       paths-ignore: ['**/*.md']
+#       branches: [main]
+#     pull_request:
+#       paths-ignore: ['**/*.md']
+#       branches: [main]
+#     workflow_dispatch:
+#   concurrency:
+#     group: image-${{ github.ref }}
+#     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+#   permissions:
+#     contents: read
+#   jobs:
+#     image:
+#       uses: agrippa-io/github-actions/.github/workflows/image-ci.yml@v1
+#       permissions:
+#         contents: read
+#         packages: write
+#         id-token: write
+#       with:
+#         name: template
+#         migrations-dir: drizzle
+#       secrets:
+#         npm-token: ${{ secrets.NPM_TOKEN }}
+#         dispatch-app-private-key: ${{ secrets.GITOPS_DISPATCH_APP_PRIVATE_KEY }}
+#         dispatch-token: ${{ secrets.RELEASE_TOKEN }}
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: 'The deploy.yaml workload name, also the image name (`<registry>/<name>@<digest>`).'
+        required: true
+        type: string
+      migrations-dir:
+        description: 'Drizzle migrations folder (e.g. `drizzle`). Empty: the service has none.'
+        required: false
+        type: string
+        default: ''
+      context:
+        description: Docker build context, relative to the repo root.
+        required: false
+        type: string
+        default: .
+      dockerfile:
+        description: Dockerfile, relative to the context.
+        required: false
+        type: string
+        default: Dockerfile
+      push-branch:
+        description: The branch whose pushes publish the image.
+        required: false
+        type: string
+        default: main
+    secrets:
+      npm-token:
+        description: npm read token for the private scope (a BuildKit secret, and for `migrations-dir`).
+        required: false
+      dispatch-app-private-key:
+        required: false
+      dispatch-token:
+        description: Older alternative to `dispatch-app-private-key`.
+        required: false
+    outputs:
+      ref:
+        description: 'Image pinned by digest. Empty when nothing was pushed.'
+        value: ${{ jobs.image.outputs.ref }}
+      digest:
+        description: 'Manifest digest. Empty when nothing was pushed.'
+        value: ${{ jobs.image.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: agrippa-io/github-actions/.github/workflows/image-build.yml@v1
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image-name: ${{ inputs.name }}
+      workload: ${{ inputs.name }}
+      context: ${{ inputs.context }}
+      dockerfile: ${{ inputs.dockerfile }}
+      push: ${{ github.ref == format('refs/heads/{0}', inputs.push-branch) }}
+      buildkit-secret-name: npm_token
+      migrations-dir: ${{ inputs.migrations-dir }}
+    secrets:
+      buildkit-secret-value: ${{ secrets.npm-token }}
+      npm-token: ${{ secrets.npm-token }}
+      dispatch-app-private-key: ${{ secrets.dispatch-app-private-key }}
+      dispatch-token: ${{ secrets.dispatch-token }}
