@@ -11,7 +11,8 @@
 #   npm/scripts/setup-trusted-publishing.sh pkg=repo:file.yml                # another repo or workflow file
 #   DRY_RUN=1 npm/scripts/setup-trusted-publishing.sh node-events
 #
-# Run it yourself, signed in with `npm login`: npm asks for 2FA on the first
+# Run it yourself in a terminal, signed in with `npm login` (npm keeps the
+# terminal, so the browser 2FA can finish): npm asks for 2FA on the first
 # package; pick "skip 2FA for the next 5 minutes" there to cover the rest.
 # npm drops a new trusted publisher that has no successful publish within two
 # days, so name only the libraries about to be released.
@@ -41,13 +42,14 @@ for spec in "$@"; do
     "${NPM[@]}" "${args[@]}" --dry-run || failed+=("$lib")
     continue
   fi
-  out="$(mktemp)"
-  if "${NPM[@]}" "${args[@]}" 2>&1 | tee "$out"; then ok=1; else ok=0; fi
+  # Keep npm attached to the terminal (no pipe, no tee): npm needs a TTY for
+  # the browser 2FA, and without one it exits EOTP.
+  if "${NPM[@]}" "${args[@]}"; then ok=1; else ok=0; fi
   # npm answers 409 when the publisher is already registered: that is set up.
-  if [ "$ok" = 0 ] && grep -qiE '409|already exists|conflict' "$out"; then
+  # Its output was not captured, so ask npm whether the publisher is there.
+  if [ "$ok" = 0 ] && "${NPM[@]}" trust list "$SCOPE/$lib" 2>/dev/null | grep -q "$ORG/$TP_REPO"; then
     echo "already registered: treating $lib as set up"; ok=1
   fi
-  rm -f "$out"
   if [ "$ok" = 1 ]; then
     gh variable set NPM_TRUSTED_PUBLISHING --repo "$ORG/$TP_REPO" --body true || failed+=("$lib")
   else
