@@ -178,6 +178,14 @@ git merge-base --is-ancestor origin/main HEAD || fail "the rebased head should c
 grep -q '"result":"passed"' ".git/ci-local/$after.json" || fail "the attestation should be for the rebased head"
 [ ! -f ".git/ci-local/$before.json" ] || fail "no attestation for the head from before the rebase"
 
+# the repo's gates do not see ci-local's own CI_LOCAL_REBASE (fu-53)
+git checkout -q -b rebase-env origin/main
+printf '#!/bin/sh\necho "[${CI_LOCAL_REBASE:-}]" > "%s/rebase-env.txt"\n' "$T" > gate.sh; chmod +x gate.sh
+echo '{"scripts":{"ci:local":"./gate.sh"}}' > package.json; git add .; git commit -qm env
+CI_LOCAL_REBASE=1 "$BIN" run >"$T/env.log" 2>&1 || { cat "$T/env.log"; fail "rebase-env run failed"; }
+[ "$(cat "$T/rebase-env.txt")" = "[]" ] || fail "the gates should not see CI_LOCAL_REBASE: $(cat "$T/rebase-env.txt")"
+git checkout -q rebase-wait
+
 git checkout -q -b rebase-conflict origin/main
 echo mine > y.txt; git add .; git commit -qm mine
 ( cd "$T/mover"; echo theirs > y.txt; git commit -qam theirs; git push -q origin HEAD:main )
