@@ -180,6 +180,7 @@ grep -q '"result":"passed"' ".git/ci-local/$after.json" || fail "the attestation
 
 # the repo's gates do not see ci-local's own CI_LOCAL_REBASE (fu-53)
 git checkout -q -b rebase-env origin/main
+# shellcheck disable=SC2016
 printf '#!/bin/sh\necho "[${CI_LOCAL_REBASE:-}]" > "%s/rebase-env.txt"\n' "$T" > gate.sh; chmod +x gate.sh
 echo '{"scripts":{"ci:local":"./gate.sh"}}' > package.json; git add .; git commit -qm env
 CI_LOCAL_REBASE=1 "$BIN" run >"$T/env.log" 2>&1 || { cat "$T/env.log"; fail "rebase-env run failed"; }
