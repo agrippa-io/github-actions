@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  scorecard:
+  scorecard: # ci-gate: exempt runs on push to the default branches, never a PR check (D6)
     name: score card
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
