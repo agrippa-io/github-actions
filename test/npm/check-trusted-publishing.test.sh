@@ -7,17 +7,18 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/gh" <<'X'
 #!/usr/bin/env bash
 # gh variable get NPM_TRUSTED_PUBLISHING --repo agrippa-io/<lib>
-case "$5" in agrippa-io/ok|agrippa-io/nopub|agrippa-io/otp|agrippa-io/oidc|agrippa-io/offline) echo true;; *) exit 1;; esac
+case "$5" in agrippa-io/ok|agrippa-io/nopub|agrippa-io/otp|agrippa-io/oidc|agrippa-io/offline|agrippa-io/forbidden|agrippa-io/forbiddenold) echo true;; *) exit 1;; esac
 X
 cat >"$tmp/npm" <<'X'
 #!/usr/bin/env bash
 # npm trust list @agrippa-io/<lib>, npm view @agrippa-io/<lib>@latest _npmUser
 if [ "$1" = view ]; then
-  case "$2" in @agrippa-io/oidc@latest|@agrippa-io/oidcnovar@latest|@agrippa-io/offline@latest) echo "GitHub Actions <npm-oidc-no-reply@github.com>";; *) echo "someone <someone@example.com>";; esac
+  case "$2" in @agrippa-io/oidc@latest|@agrippa-io/oidcnovar@latest|@agrippa-io/offline@latest|@agrippa-io/forbidden@latest) echo "GitHub Actions <npm-oidc-no-reply@github.com>";; *) echo "someone <someone@example.com>";; esac
   exit 0
 fi
 case "$3" in @agrippa-io/ok) echo "github agrippa-io/ok release.yml";; @agrippa-io/novar) echo "github agrippa-io/novar release.yml";;
   @agrippa-io/kit|@agrippa-io/listed) echo "github agrippa-io/ok other.yml";; @agrippa-io/otp|@agrippa-io/oidc|@agrippa-io/oidcnovar) echo "npm error code EOTP" >&2; exit 1;;
+  @agrippa-io/forbidden|@agrippa-io/forbiddenold) printf 'npm error code E403\nnpm error 403 403 Forbidden - GET https://registry.npmjs.org/-/package/x/trust - {"success":false,"error":"You may not perform that action with these credentials."}\n' >&2; exit 1;;
   @agrippa-io/offline) echo "npm error code ENOTFOUND" >&2; exit 1;; *) :;; esac
 X
 chmod +x "$tmp/gh" "$tmp/npm"
@@ -36,6 +37,10 @@ out="$("$script" oidc 2>&1)"; check "2FA asked, latest published by OIDC exit" 0
 case "$out" in *proven*) ;; *) echo "FAIL proven: $out"; fail=1;; esac
 out="$("$script" oidcnovar 2>&1)"; check "proven without the variable exit" 1 $?
 case "$out" in *"Not ready: oidcnovar"*) ;; *) echo "FAIL proven without the variable: $out"; fail=1;; esac
+out="$("$script" forbidden 2>&1)"; check "token refused (E403), latest published by OIDC exit" 0 $?
+case "$out" in *proven*) ;; *) echo "FAIL proven on E403: $out"; fail=1;; esac
+out="$("$script" forbiddenold 2>&1)"; check "token refused (E403), latest not by OIDC exit" 1 $?
+case "$out" in *"Could not check"*forbiddenold*) ;; *) echo "FAIL E403 unchecked: $out"; fail=1;; esac
 out="$("$script" offline 2>&1)"; check "other failure stays unchecked exit" 1 $?
 case "$out" in *"Could not check"*offline*) ;; *) echo "FAIL offline: $out"; fail=1;; esac
 "$script" kit=ok:other.yml >/dev/null 2>&1; check "other repo and file exit" 0 $?
