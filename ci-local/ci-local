@@ -159,8 +159,8 @@ check_gates() {
 }
 
 # The `.md`-only rule (repo-scorecard-1 fu-13): every workflow that runs on a pull request or a push
-# to branches carries `paths-ignore: ['**/*.md']`, scorecard.yml excepted. Many repos do not yet, so
-# by default the problems are printed as a warning; CI_LOCAL_MD_LINT=enforce fails the run on them,
+# to branches carries `paths-ignore: ['**/*.md']`, scorecard.yml excepted. Enforced by default (fu-16):
+# a violation fails the run. CI_LOCAL_MD_LINT=warn prints the problems and goes on,
 # CI_LOCAL_MD_LINT=skip skips the check.
 check_md_lint() {
   [ -d .github/workflows ] || return 0
@@ -170,12 +170,12 @@ check_md_lint() {
     || { echo "ci-local: node not found, skipping the workflow .md lint" >&2; return 0; }
   out=$(node "$(dirname "$self")/workflow-md-lint.mjs" .) && return 0
   echo "$out" >&2
-  if [ "${CI_LOCAL_MD_LINT:-}" = enforce ]; then
-    echo "ci-local: workflow .md lint failed (CI_LOCAL_MD_LINT=enforce)" >&2
-    return 1
+  if [ "${CI_LOCAL_MD_LINT:-}" = warn ]; then
+    echo "ci-local: WARNING: the workflows above lack paths-ignore: ['**/*.md'] (CI_LOCAL_MD_LINT=warn: not failing)" >&2
+    return 0
   fi
-  echo "ci-local: WARNING: the workflows above lack paths-ignore: ['**/*.md'] (CI_LOCAL_MD_LINT=enforce makes this fail)" >&2
-  return 0
+  echo "ci-local: workflow .md lint failed: add paths-ignore: ['**/*.md'] to the workflows above (CI_LOCAL_MD_LINT=warn only warns)" >&2
+  return 1
 }
 
 # Upload the run to node-service-ci when CI_SERVICE_URL is set. Best effort: whatever goes
