@@ -58,3 +58,9 @@ test('check lints every workflow file of a repo, and a repo without workflows', 
   writeFileSync(join(root, '.github/workflows/notes.txt'), 'on: push\n')
   assert.deepEqual(check(root), ["bad.yaml: pull_request lacks paths-ignore: ['**/*.md'] (only scorecard.yml may run on .md-only changes)"])
 })
+
+test('release.yml may push without paths-ignore, but not run on pull_request', () => {
+  assert.deepEqual(lintWorkflow('release.yml', 'on:\n  push:\n    branches: [main]\n'), [])
+  assert.equal(lintWorkflow('release.yml', 'on:\n  pull_request:\n').length, 1)
+  assert.equal(lintWorkflow('other.yml', 'on:\n  push:\n    branches: [main]\n').length, 1)
+})
