@@ -5,7 +5,7 @@ name: service-ci
 # triggers and two jobs, and a CI change is one PR here instead of one per repo.
 #
 # Jobs: lint, typecheck, test (coverage, optional Postgres), build, gitleaks,
-# runbook-urls, docs-version (PRs into main / release/**), manifest-check, then
+# runbook-urls, an optional Docker job (`with-docker`), docs-version (PRs into main / release/**), manifest-check, then
 # the `gate`, then publish-docs, publish-runbook and cost-inventory after it.
 #
 # CI_MODE, RUNNER and RUNNER_SMALL are read here, as verify.yml does: in `local`
@@ -80,6 +80,16 @@ on:
         required: false
         type: string
         default: npm run openapi:generate
+      with-docker:
+        description: Run a second job (`verify-docker`) for the suites that need Docker (Testcontainers, compose). It is part of the gate.
+        required: false
+        type: boolean
+        default: false
+      docker-script:
+        description: package.json script the Docker job runs. Empty skips it.
+        required: false
+        type: string
+        default: 'test:int'
       docs-version-guard:
         description: Refuse a changed docs document under an unchanged package.json version on a PR into main / release/**.
         required: false
@@ -134,6 +144,25 @@ jobs:
       with-postgres: ${{ inputs.with-postgres }}
     secrets:
       npm-token: ${{ secrets.npm-token }}
+
+  # Integration suites that need Docker (verify.yml's `with-docker`). Off by default.
+  docker:
+    name: verify-docker
+    if: ${{ inputs.with-docker && !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1
+        with:
+          npm-scope: ${{ inputs.npm-scope }}
+          npm-token: ${{ secrets.npm-token }}
+      - if: ${{ inputs.docker-script != '' }}
+        env:
+          PM: ${{ steps.setup.outputs.package-manager }}
+          SCRIPT: ${{ inputs.docker-script }}
+        run: $PM run "$SCRIPT"
 
   build:
     if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
@@ -212,7 +241,7 @@ jobs:
   # bare `ci-ok` reads `outputs.ok`.
   gate:
     if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') && always() }}
-    needs: [lint, typecheck, test, build, gitleaks, runbook-urls, docs-version, manifest-check]
+    needs: [lint, typecheck, test, docker, build, gitleaks, runbook-urls, docs-version, manifest-check]
     runs-on: ${{ vars.RUNNER_SMALL || vars.RUNNER || 'ubuntu-latest' }}
     outputs:
       ok: ${{ steps.result.outputs.ok }}
@@ -222,6 +251,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           TEST: ${{ needs.test.result }}
+          DOCKER: ${{ needs.docker.result }}
           BUILD: ${{ needs.build.result }}
           GITLEAKS: ${{ needs.gitleaks.result }}
           RUNBOOK: ${{ needs.runbook-urls.result }}
@@ -232,7 +262,7 @@ jobs:
           for r in "$LINT" "$TYPECHECK" "$TEST" "$BUILD" "$GITLEAKS" "$MANIFEST"; do
             [ "$r" = "success" ] || ok=false
           done
-          for r in "$DOCS" "$RUNBOOK"; do
+          for r in "$DOCS" "$RUNBOOK" "$DOCKER"; do
             [ "$r" = "success" ] || [ "$r" = "skipped" ] || ok=false
           done
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
