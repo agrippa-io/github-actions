@@ -2,6 +2,8 @@
 # Tests for ci-local run: behind-base refusal, docs-only skip, full run, attestation.
 set -euo pipefail
 BIN="$(cd "$(dirname "$0")" && pwd)/ci-local"
+# the .md lint is enforced by default; the fixtures below are not about it (section 10b is)
+export CI_LOCAL_MD_LINT=skip
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t CI_LOCAL_SKIP_GITLEAKS=1
 export CI_LOCAL_QUEUE_DIR="$T/queue" # never the real queue of this machine
@@ -97,6 +99,7 @@ CI_SERVICE_URL=http://127.0.0.1:1 CI_SERVICE_KEY=k "$BIN" run >/dev/null 2>&1 ||
 echo "ci-local upload tests passed"
 
 # 10. workflow gate check: an ungated PR job fails the run; a gated or exempt one passes
+export CI_LOCAL_MD_LINT=warn # these workflows test the gate check, not the .md lint
 git checkout -q main; git checkout -q -b gate; mkdir -p .github/workflows
 echo '{"scripts":{"ci:local":"true"}}' > package.json
 printf 'on:\n  pull_request:\njobs:\n  lint:\n    runs-on: x\n    steps: []\n' > .github/workflows/a.yml
@@ -111,19 +114,20 @@ git commit -qam pushonly
 "$BIN" run >/dev/null || fail "push-only workflow needs no gate"
 echo "ok: gate check"
 
-# 10b. workflow .md lint: the push-only workflow above has no paths-ignore: a warning by default,
-# a failure with CI_LOCAL_MD_LINT=enforce, nothing with skip; a paths-ignore workflow passes enforced
+# 10b. workflow .md lint: the push-only workflow above has no paths-ignore: a failure by default,
+# a warning with CI_LOCAL_MD_LINT=warn, nothing with skip; a paths-ignore workflow passes
+unset CI_LOCAL_MD_LINT
 git commit -q --allow-empty -m lint1
-out=$("$BIN" run 2>&1) || fail "a .md lint warning must not fail the run"
-case "$out" in *"lacks paths-ignore"*) ;; *) fail ".md lint should warn" ;; esac
+if env -u CI_LOCAL_MD_LINT "$BIN" run >/dev/null 2>&1; then fail "the .md lint is enforced by default"; fi
 git commit -q --allow-empty -m lint2
-if CI_LOCAL_MD_LINT=enforce "$BIN" run >/dev/null 2>&1; then fail "enforced .md lint should fail"; fi
+out=$(CI_LOCAL_MD_LINT=warn "$BIN" run 2>&1) || fail "a .md lint warning must not fail the run"
+case "$out" in *"lacks paths-ignore"*) ;; *) fail ".md lint should warn" ;; esac
 git commit -q --allow-empty -m lint3
 out=$(CI_LOCAL_MD_LINT=skip "$BIN" run 2>&1) || fail "skipped .md lint should pass"
 case "$out" in *"lacks paths-ignore"*) fail "skipped .md lint should print nothing" ;; esac
 printf "on:\n  push:\n    branches: [main]\n    paths-ignore: ['**/*.md']\njobs:\n  lint:\n    runs-on: x\n    steps: []\n" > .github/workflows/a.yml
 git commit -qam mdok
-CI_LOCAL_MD_LINT=enforce "$BIN" run >/dev/null || fail "a paths-ignore workflow should pass the enforced .md lint"
+env -u CI_LOCAL_MD_LINT "$BIN" run >/dev/null || fail "a paths-ignore workflow should pass the .md lint"
 echo "ok: md lint"
 
 # 11. queue: at most CI_LOCAL_PARALLEL runs work at once, oldest first; dead tickets are dropped;
