@@ -1,0 +1,47 @@
+name: test-scorecard-workflow
+
+# Self-test of the reusable scorecard.yml (repo-scorecard-1 3.2): calls it the
+# way a repo does, with no service url and no key, so it scores this checkout
+# (the fixture) and keeps the artifact. Then checks the workflow's own shape:
+# no CI_MODE gate, no needs, a per-ref concurrency group, runs-on from
+# vars.RUNNER. The workflow pulls the action at @v1: the first run needs the v1
+# tag moved by 3.3.
+
+on:
+  pull_request:
+    paths: ['.github/workflows/scorecard.yml', '.github/workflows/test-scorecard-workflow.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/scorecard.yml', '.github/workflows/test-scorecard-workflow.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shape:
+    name: workflow shape
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: scorecard.yml shape
+        run: |
+          f=.github/workflows/scorecard.yml
+          fail() { echo "::error file=$f::$1"; exit 1; }
+          grep -v '^\s*#' "$f" > "$RUNNER_TEMP/body.yml"
+          grep -q 'CI_MODE' "$RUNNER_TEMP/body.yml" && fail "no CI_MODE gate (D6)"
+          grep -qE '^\s+needs:' "$RUNNER_TEMP/body.yml" && fail "no needs (D6)"
+          grep -q 'workflow_call' "$f" || fail "workflow_call missing"
+          grep -q 'group: scorecard-' "$f" || fail "per-ref concurrency group missing"
+          grep -q 'vars.RUNNER' "$f" || fail "runs-on from vars.RUNNER missing"
+          grep -q 'fetch-depth: 1' "$f" || fail "shallow checkout missing"
+          grep -qE 'npm (ci|install)' "$f" && fail "no install step"
+          echo "ok"
+
+  call:
+    name: call scorecard.yml
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    uses: ./.github/workflows/scorecard.yml
+    with:
+      kind: library
