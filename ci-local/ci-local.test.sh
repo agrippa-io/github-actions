@@ -111,6 +111,21 @@ git commit -qam pushonly
 "$BIN" run >/dev/null || fail "push-only workflow needs no gate"
 echo "ok: gate check"
 
+# 10b. workflow .md lint: the push-only workflow above has no paths-ignore: a warning by default,
+# a failure with CI_LOCAL_MD_LINT=enforce, nothing with skip; a paths-ignore workflow passes enforced
+git commit -q --allow-empty -m lint1
+out=$("$BIN" run 2>&1) || fail "a .md lint warning must not fail the run"
+case "$out" in *"lacks paths-ignore"*) ;; *) fail ".md lint should warn" ;; esac
+git commit -q --allow-empty -m lint2
+if CI_LOCAL_MD_LINT=enforce "$BIN" run >/dev/null 2>&1; then fail "enforced .md lint should fail"; fi
+git commit -q --allow-empty -m lint3
+out=$(CI_LOCAL_MD_LINT=skip "$BIN" run 2>&1) || fail "skipped .md lint should pass"
+case "$out" in *"lacks paths-ignore"*) fail "skipped .md lint should print nothing" ;; esac
+printf "on:\n  push:\n    branches: [main]\n    paths-ignore: ['**/*.md']\njobs:\n  lint:\n    runs-on: x\n    steps: []\n" > .github/workflows/a.yml
+git commit -qam mdok
+CI_LOCAL_MD_LINT=enforce "$BIN" run >/dev/null || fail "a paths-ignore workflow should pass the enforced .md lint"
+echo "ok: md lint"
+
 # 11. queue: at most CI_LOCAL_PARALLEL runs work at once, oldest first; dead tickets are dropped;
 # a run inside another run's gates does not queue
 git checkout -q main; git checkout -q -b queue

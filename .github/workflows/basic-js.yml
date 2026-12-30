@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main # Replace with your target branch name (e.g., 'develop', 'release')
+    paths-ignore: ['**/*.md']
 
 jobs:
   run-script:
