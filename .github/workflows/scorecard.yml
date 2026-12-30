@@ -1,0 +1,61 @@
+name: scorecard
+
+# Reusable workflow (repo-scorecard-1 3.2, D6): score the caller's checkout and
+# post the score card. Callers run it on push to main, master and develop (plus
+# workflow_dispatch):
+#
+#   scorecard:
+#     uses: agrippa-io/github-actions/.github/workflows/scorecard.yml@v1
+#     with:
+#       kind: service
+#     secrets: inherit
+#
+# On purpose it has no CI_MODE gate and no `needs`: under CI_MODE=local the
+# shared jobs skip develop pushes, and a failed job upstream would drop the
+# score. It does not wait for ci-ok. Shallow checkout, no install. The score
+# card action never fails the job. CI_SERVICE_URL (a repo or org variable) and
+# the CI_SERVICE_KEY secret (a ci:write key) are optional: without them the
+# score card is only the job summary and the scorecard-<sha> artifact.
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        description: service, app or library.
+        required: true
+        type: string
+      node-version:
+        description: Node version to run the CLI with.
+        required: false
+        type: string
+        default: '20'
+    secrets:
+      CI_SERVICE_KEY:
+        description: Machine key with ci:write for node-service-ci. Optional.
+        required: false
+
+permissions:
+  contents: read
+
+# One run per ref at a time. A newer push waits instead of cancelling, so every
+# merge commit still gets its score (GitHub keeps only the latest waiting run).
+concurrency:
+  group: scorecard-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scorecard: # ci-gate: exempt runs on push to the default branches, never a PR check (D6)
+    name: score card
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: agrippa-io/github-actions/scorecard/actions/scorecard@v1
+        with:
+          kind: ${{ inputs.kind }}
+          node-version: ${{ inputs.node-version }}
+          service-url: ${{ vars.CI_SERVICE_URL }}
+          service-key: ${{ secrets.CI_SERVICE_KEY }}
