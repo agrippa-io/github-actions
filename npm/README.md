@@ -765,7 +765,8 @@ lists the packages another repo or workflow file publishes (`deploy-kit` from
 `<package>=<repo>[:<workflow file>]` for one that is not listed. It exits 1 and
 names the libraries that are not ready (then run `setup-trusted-publishing.sh`
 for them), 2 on bad usage. When `npm trust list` needs 2FA (EOTP), as it does in
-an unattended release, the latest published version stands in: if npm's GitHub
+an unattended release, or refuses a token that skips 2FA (E403, "You may not
+perform that action with these credentials"), the latest published version stands in: if npm's GitHub
 Actions OIDC user published it, the publisher shows as `proven` and counts as
 ready. Without that proof, or when the check fails for another reason, it shows
 as `unchecked` and the library is named
