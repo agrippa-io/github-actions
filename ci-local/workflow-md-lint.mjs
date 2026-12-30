@@ -15,6 +15,9 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const EXCEPTION = 'scorecard.yml'
+// release.yml's push must also run on .md-only merges to main/release (the gitflow back-merge
+// PR opens from it), so it may push without paths-ignore: the same allowlist as agrippa-stack's lint.
+export const PUSH_ALLOWLIST = ['release.yml']
 export const MD_GLOB = '**/*.md'
 export const SCORECARD_BRANCHES = ['main', 'master', 'develop']
 
@@ -100,6 +103,7 @@ export function lintWorkflow(name, text) {
     const filter = events[event] ?? {}
     const tagsOnly = event === 'push' && filter.tags !== undefined && filter.branches === undefined
     if (tagsOnly || filter.paths !== undefined) continue
+    if (event === 'push' && PUSH_ALLOWLIST.includes(basename(name))) continue
     const ignore = filter['paths-ignore']
     if (!Array.isArray(ignore) || !ignore.includes(MD_GLOB)) problems.push(`${event} lacks paths-ignore: ['${MD_GLOB}'] (only ${EXCEPTION} may run on .md-only changes)`)
   }
