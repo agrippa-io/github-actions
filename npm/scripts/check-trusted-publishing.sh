@@ -12,8 +12,9 @@
 #                                                  # then every line of trusted-publishers.txt
 #
 # Read-only. Needs `gh` and npm >= 11.15 signed in (`npm login`). `npm trust
-# list` asks for 2FA (EOTP) when nobody is there to answer. The latest version
-# then stands in as proof: npm records who published it, and a version from npm's
+# list` asks for 2FA (EOTP) when nobody is there to answer, and refuses a token
+# that skips 2FA outright (E403 "You may not perform that action with these
+# credentials"). The latest version then stands in as proof: npm records who published it, and a version from npm's
 # GitHub Actions OIDC user can only come from a trusted publisher ("proven").
 # Without that proof, or when the check cannot be answered for another reason (no
 # network, not signed in), it shows as "unchecked", not "missing", and is named
@@ -59,7 +60,7 @@ for spec in "${libs[@]}"; do
   out="$("${NPM[@]}" trust list "$SCOPE/$lib" 2>&1)"; rc=$?
   if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "$TP_REPO" && printf '%s' "$out" | grep -qF "$TP_WORKFLOW"; then pub=registered
   elif [ $rc -eq 0 ]; then pub=missing
-  elif printf '%s' "$out" | grep -qiE 'EOTP|one-time pass|otp'; then
+  elif printf '%s' "$out" | grep -qiE 'EOTP|one-time pass|otp|E403.*may not perform that action|may not perform that action with these credentials'; then
     if "${NPM[@]}" view "$SCOPE/$lib@latest" _npmUser 2>/dev/null | grep -qF "<$OIDC_USER>"; then pub=proven; else pub=unchecked; fi
   elif printf '%s' "$out" | grep -qiE 'E404|not found'; then pub=missing
   else pub=unchecked; fi
