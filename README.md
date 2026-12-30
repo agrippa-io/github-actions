@@ -218,6 +218,21 @@ calls the workflow at `@v1`; each file's header carries the full caller.
 - **`recheck-ci.yml`**: `recheck.yml` that reads `vars.CI_RECHECK_RATE` itself.
   Inputs: `with-postgres`, `gitleaks`, `npm-scope`.
 
+## scorecard.yml (repo-scorecard-1)
+
+Reusable workflow that scores the caller's checkout with the bundled `@agrippa-io/repo-audit` CLI and posts the score card: the artifact `scorecard-<sha>` always, and `POST /v1/scorecards` to `node-service-ci` where `vars.CI_SERVICE_URL` and the `CI_SERVICE_KEY` secret are set. Each repo calls it from its own small `.github/workflows/scorecard.yml` (push to `main`, `master`, `develop`, plus `workflow_dispatch`) with `kind: service | app | library`:
+
+```yaml
+jobs:
+  scorecard:
+    uses: agrippa-io/github-actions/.github/workflows/scorecard.yml@v1
+    with:
+      kind: service
+    secrets: inherit
+```
+
+**It is the one workflow that runs on `.md`-only merges** (decision D7): nine of the 17 checks read documentation, so a docs-only merge is when the score moves. The caller therefore has no `paths-ignore`, and `manifest-check` accepts that for this workflow only. It has no `CI_MODE` gate and no `needs`, never fails a merge, does a shallow checkout and no install (about one billed minute). The action is in `scorecard/actions/scorecard` (README there: inputs, the bundle and `build-cli.sh`). Operating it: `docs/runbooks/scorecards.md` in agrippa-stack.
+
 ## Versioning
 
 Consumers pin by git tag, never by branch. Cut a major-version tag (`v1`)
