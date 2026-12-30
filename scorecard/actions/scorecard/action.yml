@@ -1,0 +1,83 @@
+name: Score card
+description: >
+  Score the checkout with the agrippa-scorecard CLI (the @agrippa-io/repo-audit
+  bundle, vendored here as one file), write the job summary, upload the
+  scorecard.json as the artifact scorecard-<sha> (7 days) and, when a service
+  url and a ci:write key are set, POST it to node-service-ci after a /health
+  probe. It never fails the job: a crash, a missing service or a refused POST
+  is a warning annotation (repo-scorecard-1 3.1).
+
+inputs:
+  kind:
+    description: 'service, app or library.'
+    required: true
+  working-directory:
+    description: 'The checkout to score.'
+    required: false
+    default: '.'
+  repo:
+    description: 'Repository name, owner/name. Defaults to github.repository.'
+    required: false
+    default: ${{ github.repository }}
+  branch:
+    description: 'Branch scored. Defaults to the ref name.'
+    required: false
+    default: ${{ github.ref_name }}
+  sha:
+    description: 'Commit scored. Defaults to github.sha.'
+    required: false
+    default: ${{ github.sha }}
+  service-url:
+    description: 'node-service-ci base URL (CI_SERVICE_URL). Empty: artifact only.'
+    required: false
+    default: ''
+  service-key:
+    description: 'Machine key with ci:write. Empty: artifact only.'
+    required: false
+    default: ''
+  node-version:
+    description: 'Node version to set up for the CLI. Empty uses the node already on the runner.'
+    required: false
+    default: '20'
+
+outputs:
+  outcome:
+    description: 'scored or failed.'
+    value: ${{ steps.run.outputs.outcome }}
+  post:
+    description: 'posted, unchanged, skipped or failed.'
+    value: ${{ steps.run.outputs.post }}
+  file:
+    description: 'Path of the scorecard.json (empty when none was written).'
+    value: ${{ steps.run.outputs.file }}
+
+runs:
+  using: composite
+  steps:
+    - if: ${{ inputs.node-version != '' }}
+      continue-on-error: true
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SC_KIND: ${{ inputs.kind }}
+        SC_REPO: ${{ inputs.repo }}
+        SC_BRANCH: ${{ inputs.branch }}
+        SC_SHA: ${{ inputs.sha }}
+        SC_SERVICE_URL: ${{ inputs.service-url }}
+        SC_KEY: ${{ inputs.service-key }}
+        SC_OUT_DIR: ${{ runner.temp }}/scorecard
+      run: '"$GITHUB_ACTION_PATH/run.sh" || echo "::warning title=score card::run.sh exited $?; the job goes on"'
+
+    - if: ${{ always() && steps.run.outputs.file != '' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: scorecard-${{ inputs.sha }}
+        path: ${{ steps.run.outputs.file }}
+        retention-days: 7
+        if-no-files-found: ignore

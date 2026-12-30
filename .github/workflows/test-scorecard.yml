@@ -1,0 +1,49 @@
+name: test-scorecard
+
+# Tests for scorecard/actions/scorecard (repo-scorecard-1 3.1): shellcheck, the
+# vendored CLI bundle matches CLI_SOURCE, run.sh against a fake CLI and a local
+# stub CI service, then the composite action itself on a fixture checkout.
+
+on:
+  pull_request:
+    paths: ['scorecard/**', '.github/workflows/test-scorecard.yml']
+  push:
+    branches: [main]
+    paths: ['scorecard/**', '.github/workflows/test-scorecard.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: scorecard
+    if: ${{ !(vars.CI_MODE == 'local' && github.event_name == 'pull_request') }}
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: shellcheck
+        run: shellcheck scorecard/actions/scorecard/run.sh scorecard/actions/scorecard/build-cli.sh scorecard/actions/scorecard/test/run.sh
+
+      - name: Vendored CLI matches CLI_SOURCE
+        run: scorecard/actions/scorecard/build-cli.sh --verify
+
+      - name: Script tests (fake CLI, stub service)
+        run: bash scorecard/actions/scorecard/test/run.sh
+
+      - name: Action, artifact only (the placeholder CLI warns, the step succeeds)
+        id: action
+        uses: ./scorecard/actions/scorecard
+        with:
+          kind: service
+          node-version: ''
+
+      - name: Check outputs
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: '[ "$OUTCOME" = success ] || { echo "action: $OUTCOME"; exit 1; }'
