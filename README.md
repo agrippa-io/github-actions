@@ -79,10 +79,43 @@ on:
     branches: [main, 'release/**']   # not develop
 ```
 
-The side-effect workflows are the exception: `publish-docs`, the runbook
-publish and `cost-inventory` keep running on push to `develop` and `main`,
-because they publish what landed. They are light, so they run on
-`vars.RUNNER_SMALL` (falling back to `vars.RUNNER`, then `ubuntu-latest`).
+The side-effect workflows are **not** an exception under `CI_MODE=local`:
+`publish-docs`, the runbook publish and `cost-inventory` read the `CI_MODE` gate
+too (see above), so with `CI_MODE=local` they are skipped on a push to `develop`
+and run only on `main`, `release/**`, tags, `workflow_dispatch` and `schedule`.
+Under `lean` and `cloud` they run on push to `develop` and `main`, because they
+publish what landed. They are light, so they run on `vars.RUNNER_SMALL`
+(falling back to `vars.RUNNER`, then `ubuntu-latest`). The one workflow that
+runs on every push to `develop` whatever the mode is `scorecard.yml`, below.
+
+## Score card (repo-scorecard-1)
+
+`scorecard.yml` scores a repository's checkout (17 checks, no install) and
+posts the score card. It has no `CI_MODE` gate and no `needs`, so it runs under
+`CI_MODE=local` on a push to `develop` too, and it never fails the job. A caller
+keeps one small workflow, `.github/workflows/scorecard.yml`:
+
+```yaml
+name: scorecard
+on:
+  push:
+    branches: [main, master, develop]
+  workflow_dispatch:
+jobs:
+  scorecard:
+    uses: agrippa-io/github-actions/.github/workflows/scorecard.yml@v1
+    with:
+      kind: service        # service | app | library
+    secrets: inherit
+```
+
+It runs on `vars.RUNNER` (else `ubuntu-latest`), one run per ref at a time, and
+runs for a merge that changes only `.md` files (the score moves then). Each run
+writes the job summary and uploads the artifact `scorecard-<sha>` (7 days). When
+the variable `CI_SERVICE_URL` and the secret `CI_SERVICE_KEY` (a `ci:write` key)
+are set and `/health` answers, it also POSTs the card to `node-service-ci`;
+without them the card is the artifact only. The composite action is
+`scorecard/actions/scorecard@v1` for a repo that wants only the scoring step.
 
 ## verify.yml (one-job CI gate)
 
