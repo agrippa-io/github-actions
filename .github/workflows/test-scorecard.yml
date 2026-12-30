@@ -36,7 +36,7 @@ jobs:
       - name: Script tests (fake CLI, stub service)
         run: bash scorecard/actions/scorecard/test/run.sh
 
-      - name: Action, artifact only (the placeholder CLI warns, the step succeeds)
+      - name: Action, artifact only (a failing CLI warns, the step succeeds)
         id: action
         uses: ./scorecard/actions/scorecard
         with:

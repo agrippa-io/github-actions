@@ -38,9 +38,9 @@ Outputs: `outcome` (`scored` or `failed`), `post` (`posted`, `unchanged`, `skipp
 ./build-cli.sh --verify    # offline (CI): the bundle matches CLI_SOURCE
 ```
 
-The bundle is a **placeholder** until `@agrippa-io/repo-audit` is released
-(`repo-scorecard-1` 1.3): it exits 2, so the action warns and the job stays green.
-Run `build-cli.sh --latest` once the package is out.
+The bundle is the real CLI, `@agrippa-io/repo-audit@1.0.1` (see `CLI_SOURCE`).
+When the CLI fails the action warns and the job stays green. Run
+`build-cli.sh --latest` after a new release of the package.
 
 ## Tests
 
