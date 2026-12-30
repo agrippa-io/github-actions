@@ -206,7 +206,7 @@ calls the workflow at `@v1`; each file's header carries the full caller.
 - **`service-ci.yml`**: lint, typecheck, coverage (`with-postgres`), build,
   gitleaks, runbook URLs, docs-version guard, manifest check, then `gate`, then
   publish-docs, publish-runbook and cost-inventory. Inputs: `name` (required),
-  `npm-scope`, `with-postgres`, `test-command`, `lint-paths`,
+  `npm-scope`, `with-postgres`, `with-docker` + `docker-script` (a `verify-docker` job for Testcontainers/compose suites, part of the gate; a caller adds its own extra jobs such as an e2e stack beside `ci` and lists them in its `ci-ok`), `test-command`, `lint-paths`,
   `docs-build-command`, `docs-version-guard`, `runbook-urls`. `CI_MODE`,
   `RUNNER` and `RUNNER_SMALL` are read inside. A job of a reusable workflow is
   named `<caller job> / <job>` and the ruleset needs the bare `ci-ok`, so the
