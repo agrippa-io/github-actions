@@ -165,7 +165,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - if: ${{ inputs.install }}
-        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.31.0
+        uses: agrippa-io/github-actions/npm/actions/setup-node-project@v1.39.0
         with:
           npm-scope: ${{ inputs.npm-scope }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -212,7 +212,7 @@ jobs:
           echo "dry-run=$dry" >> "$GITHUB_OUTPUT"
 
       - id: publish
-        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.31.0
+        uses: agrippa-io/github-actions/docs/actions/publish-docs@v1.39.0
         with:
           api-url: ${{ steps.resolve.outputs.api-url }}
           token: ${{ secrets.docs-token }}
