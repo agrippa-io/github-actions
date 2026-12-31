@@ -62,6 +62,12 @@ for (const kind of ['service', 'app', 'library']) {
   })
 }
 
+test('a consumer verify.yml that calls the shared verify.yml is accepted; its other jobs still need a gate', () => {
+  const call = 'on:\n  pull_request:\njobs:\n  verify:\n    uses: agrippa-io/github-actions/.github/workflows/verify.yml@v1\n'
+  assert.deepEqual(check(repo({ 'verify.yml': call })), [])
+  assert.deepEqual(check(repo({ 'verify.yml': call + '  extra:\n    runs-on: y\n' })), ["verify.yml: job 'extra' can run on a pull request but has no CI_MODE gate"])
+})
+
 test('no workflows directory: nothing to report', () => {
   assert.deepEqual(check(mkdtempSync(join(tmpdir(), 'gates-'))), [])
 })
