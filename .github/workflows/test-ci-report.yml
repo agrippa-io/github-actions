@@ -25,5 +25,5 @@ jobs:
         with:
           node-version: 22
       - run: node --test ci/actions/ci-report/test/convert.test.mjs ci/actions/ci-report/test/post.test.mjs ci/actions/ci-report/test/ui-media.test.mjs
-      - run: node --test ci-local/upload.test.mjs ci-local/check-gates.test.mjs ci-local/workflow-md-lint.test.mjs ci-local/test-progress.test.mjs
+      - run: node --test ci-local/upload.test.mjs ci-local/check-gates.test.mjs ci-local/workflow-md-lint.test.mjs ci-local/test-progress.test.mjs ci-local/run-report.test.mjs
       - run: node --test ci/recheck/recheck.test.mjs
