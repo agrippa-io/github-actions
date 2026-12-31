@@ -177,6 +177,34 @@ grep -q "behind origin/main" "$T/moved.log" || fail "refusal should name the bas
 if CI_LOCAL_PARALLEL=lots "$BIN" run >/dev/null 2>&1; then fail "a bad limit should be refused"; fi
 echo "ok: queue"
 
+# 11b. test counts: while a queued run works, <ticket>.tests.json beside its ticket holds what the
+# gates' output says; a passing run leaves them as the repo's expected total, a failing gate still
+# fails through the pipe, and nothing is left in the queue directory
+git checkout -q -b counts origin/main
+cat > "$T/tests-gate.sh" <<'EOS'
+echo " ✓ src/a.test.ts (9 tests) 5ms"
+echo " ❯ src/b.test.ts (3 tests | 1 failed) 3ms"
+cp "$CI_LOCAL_QUEUE_DIR"/*.tests.json "$T/tests-seen.json" 2>/dev/null || true
+sleep 2; cp "$CI_LOCAL_QUEUE_DIR"/*.tests.json "$T/tests-seen.json"
+echo "      Tests  1 failed | 11 passed (12)"
+exit "${GATE_RC:-0}"
+EOS
+echo "{\"scripts\":{\"ci:local\":\"bash $T/tests-gate.sh\"}}" > package.json; git add .; git commit -qm counts
+CI_LOCAL_TOTALS_DIR="$T/totals" "$BIN" run >"$T/counts.log" 2>&1 || { cat "$T/counts.log"; fail "a counted run should pass"; }
+grep -q "src/a.test.ts (9 tests)" "$T/counts.log" || fail "the gates' output should pass through the counter"
+grep -q '"passed":11,"failed":1,"skipped":0,"total":12,"expected":null' "$T/tests-seen.json" || fail "counts while running: $(cat "$T/tests-seen.json")"
+[ -z "$(ls -A "$CI_LOCAL_QUEUE_DIR")" ] || fail "counts left in the queue: $(ls "$CI_LOCAL_QUEUE_DIR")"
+slug_file="$T/totals/$(git remote get-url origin | sed -e 's/\.git$//' | tr '/' '_').json"
+grep -q '"total":12' "$slug_file" || fail "a passing run should save its totals: $(ls "$T/totals" 2>&1)"
+rm -rf "$T/totals"; mkdir -p "$T/totals"; echo '{"total":40}' > "$slug_file"
+if GATE_RC=3 CI_LOCAL_TOTALS_DIR="$T/totals" "$BIN" run >"$T/counts.log" 2>&1; then fail "a failing gate should fail through the counter"; fi
+grep -q "gates failed" "$T/counts.log" || fail "a failing counted run should say the gates failed"
+grep -q '"expected":40' "$T/tests-seen.json" || fail "expected should come from the last passing run: $(cat "$T/tests-seen.json")"
+grep -q '"total":40' "$slug_file" || fail "a failing run should not replace the totals"
+CI_LOCAL_TEST_COUNTS=0 CI_LOCAL_TOTALS_DIR="$T/off" "$BIN" run >/dev/null 2>&1 || fail "CI_LOCAL_TEST_COUNTS=0 should still run the gates"
+[ ! -d "$T/off" ] || fail "CI_LOCAL_TEST_COUNTS=0 should save nothing"
+echo "ok: test counts"
+
 # 12. CI_LOCAL_REBASE=1: a run whose base moved while it waited for a slot rebases and goes on with
 # the new head; a rebase that conflicts is aborted and refused, the branch left as it was; so are a
 # dirty checkout and a detached HEAD

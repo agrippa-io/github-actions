@@ -60,6 +60,13 @@ QUEUE_STALE="${CI_LOCAL_QUEUE_STALE:-120}"
 TICKET=""
 BEAT_PID=""
 
+# Test counts for the Epic Tracker's Queue page: while a run holds a ticket, test-progress.mjs keeps
+# <ticket>.tests.json beside it (passed, failed, skipped, and how many the repo's last passing run
+# executed). That last run's file is kept per repo in TOTALS_DIR. CI_LOCAL_TEST_COUNTS=0 turns it off.
+TOTALS_DIR="${CI_LOCAL_TOTALS_DIR:-$(dirname "$QUEUE_DIR")/test-totals}"
+tests_file() { echo "${TICKET%.ticket}.tests.json"; }
+totals_file() { echo "$TOTALS_DIR/$(repo_slug | tr '/' '_').json"; }
+
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
 
 # How many live tickets are older than ours. Ours is touched first, so it is never the stale one.
@@ -70,7 +77,7 @@ tickets_ahead() {
   for f in "$QUEUE_DIR"/*.ticket; do
     [ -e "$f" ] || continue
     [ "$f" != "$TICKET" ] || break
-    if [ $((now - $(mtime "$f"))) -gt "$QUEUE_STALE" ]; then rm -f "$f"; else n=$((n + 1)); fi
+    if [ $((now - $(mtime "$f"))) -gt "$QUEUE_STALE" ]; then rm -f "$f" "${f%.ticket}.tests.json"; else n=$((n + 1)); fi
   done
   echo "$n"
 }
@@ -98,7 +105,7 @@ queue_leave() {
   [ -n "$TICKET" ] || return 0
   kill "$BEAT_PID" 2>/dev/null || true
   wait "$BEAT_PID" 2>/dev/null || true # so a last touch cannot bring the ticket back
-  rm -f "$TICKET"
+  rm -f "$TICKET" "$(tests_file)" "$(tests_file).tmp"
   TICKET=""
 }
 
@@ -133,6 +140,28 @@ run_gates() {
     echo "ci-local: no ci:local npm script and no ci-local.sh in this repo" >&2
     return 1
   fi
+}
+
+# The gates with their output piped through the test counter (see TOTALS_DIR above). The exit
+# status is the gates' own: the counter can't fail a run. Without a ticket (no queue, or a run
+# inside another run's gates) or without node, the gates run as they are.
+run_gates_counted() {
+  local self
+  if [ -z "$TICKET" ] || [ "${CI_LOCAL_TEST_COUNTS:-}" = 0 ] \
+    || ! self=$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$0" 2>/dev/null); then
+    run_gates
+    return
+  fi
+  if run_gates 2>&1 | node "$(dirname "$self")/test-progress.mjs" "$(tests_file)" "$(totals_file)"; then return 0; fi
+  return "${PIPESTATUS[0]}"
+}
+
+# A passing run's counts become what the repo's next run should execute. A run without tests saves nothing.
+save_test_totals() {
+  local f
+  f=$(tests_file)
+  [ -n "$TICKET" ] && [ -f "$f" ] && ! grep -q '"total":0,' "$f" || return 0
+  { mkdir -p "$TOTALS_DIR" && cp "$f" "$(totals_file)"; } 2>/dev/null || true
 }
 
 # Secret scan of the commits this branch adds over the base: what the cloud `gitleaks` job
@@ -251,8 +280,9 @@ cmd_run() {
         elif [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund
         fi
       fi
-      check_gates && check_md_lint && run_gates && run_drift "$sha"
+      check_gates && check_md_lint && run_gates_counted && run_drift "$sha"
     ) || rc=$?
+    [ "$rc" != 0 ] || save_test_totals
     queue_leave
     # `ci-local stop` killed the gates: that is not a failure of the code, so say so and upload nothing.
     [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
