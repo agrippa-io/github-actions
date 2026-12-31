@@ -20,6 +20,7 @@ ci-local stop         # stop the run in THIS checkout (pid file in its own git d
 - **Attestation**: `.git/ci-local/<sha>.json` (sha, base, result `passed`/`skipped-docs-only`, times, host). `post` refuses without one.
 - **Workflow gate check** (fu-17): when the repo has `.github/workflows`, `check-gates.mjs` runs before the gates and fails the run for any job that can run on a pull request (`on:` has `pull_request`, `pull_request_target` or `workflow_call`) with no `CI_MODE` in its `if:`. A job is also fine when it `uses:` a local reusable workflow whose jobs are all gated, an `agrippa-io/github-actions` reusable workflow (a job that only calls `service-ci.yml`, `app-ci.yml` or `library-ci.yml` is enough; inside this repo the callee itself must be gated, a callee elsewhere is checked in its own repo), or `needs:` a gated job (without `always()`). A job that must run in every mode (release flows) carries `# ci-gate: exempt <reason>` on its key line, or the file's first 30 lines for the whole file. `CI_LOCAL_SKIP_GATE_CHECK=1` skips it.
 - **Workflow `.md` lint** (repo-scorecard-1 fu-13): after the gate check, `workflow-md-lint.mjs` checks that every workflow that runs on `pull_request`, `pull_request_target` or a push to branches carries `paths-ignore: ['**/*.md']` (or its own `paths`; a tags-only push is fine), so a change that touches only `.md` files starts no runner. The one exception is `scorecard.yml` (the score card caller): it may run only on push to main, master or develop and on `workflow_dispatch`, and must not filter paths. It reads the `on:` block itself, so it needs no install. Enforced by default (repo-scorecard-1 fu-16): the problems fail the run. `CI_LOCAL_MD_LINT=warn` only warns, `CI_LOCAL_MD_LINT=skip` skips it.
+- **Gates** (ci-run-tracking-1 3.1): the run is a list of gates, run in order; the first failure ends it with that gate's exit code and names it (`ci-local: gate lint failed (1)`). `split-gates.mjs` makes the list: package.json `ciLocal.gates` when set (an array of commands, or of `{ "name", "run" }`), else the top-level `&&` parts of the `ci:local` script, else the whole script as one gate named `ci:local`. A part is named by the `npm run <name>` or `npm --prefix <dir> run <name>` it calls, else by its first word; a second part with one name is `name#2`. A top-level `||`, `;`, pipe, `&`, subshell, backtick, `$(` or newline means the script is not split. A part runs with `node_modules/.bin` first on PATH, as under `npm run`. The `ci-local.sh` fallback is one gate.
 - Env: `CI_LOCAL_CONTEXT` (default `ci-ok`), `CI_LOCAL_WAIT` (seconds, default 60).
 
 ## Drift warning and PR comment (ui-scaffold-1 2.2)
@@ -53,7 +54,7 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 
 No credential, no URL, no answer, two steps or an error: no step, the run goes on, and nothing fails.
 
-Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs`.
+Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs ci-local/split-gates.test.mjs`.
 
 ## Repos without a `ci:local` script
 

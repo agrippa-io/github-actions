@@ -303,3 +303,31 @@ grep -q "^pr comment 7 --repo o/r" "$GH_LOG" || fail "a new drift comment should
 (GH_EXISTING=1 PATH="$T/bin:$PATH" "$BIN" drift-comment "$sha") >"$T/cd.log" 2>&1 || true
 grep -q "^api -X PATCH repos/o/r/issues/comments/99" "$GH_LOG" || fail "the earlier comment should be updated: $(cat "$GH_LOG")"
 echo "ok: drift warning and PR comment"
+
+# 12. split gates (ci-run-tracking-1 3.1): parts run in order, the first failure stops with its exit code,
+# ciLocal.gates overrides, a script with || stays one gate
+git remote set-url origin "$T/origin.git"; git fetch -q origin; git checkout -q main; git reset -q --hard origin/main; git checkout -q -b split
+LOG="$T/split.log"; : > "$LOG"
+echo "{\"scripts\":{\"ci:local\":\"echo one >> $LOG && echo two >> $LOG && echo three >> $LOG\"}}" > package.json
+git commit -qam split
+"$BIN" run >"$T/split.out" 2>&1 || fail "run: $(cat "$T/split.out")"
+[ "$(tr '\n' ' ' < "$LOG")" = "one two three " ] || fail "split gates out of order: $(cat "$LOG")"
+grep -q "ci-local: gate echo" "$T/split.out" || fail "gate name not printed"
+: > "$LOG"
+echo "{\"scripts\":{\"ci:local\":\"echo one >> $LOG && exit 7 && echo three >> $LOG\"}}" > package.json
+git commit -qam failing
+rc=0; "$BIN" run >"$T/split.out" 2>&1 || rc=$?
+[ "$rc" != 0 ] || fail "failing gate should fail the run"
+[ "$(cat "$LOG")" = "one" ] || fail "gates after the failing one ran"
+grep -q "gate exit failed (7)" "$T/split.out" || fail "failing gate not named: $(cat "$T/split.out")"
+: > "$LOG"
+echo "{\"scripts\":{\"ci:local\":\"false\"},\"ciLocal\":{\"gates\":[\"echo a >> $LOG\",{\"name\":\"b\",\"run\":\"echo b >> $LOG\"}]}}" > package.json
+git commit -qam override
+"$BIN" run >"$T/split.out" 2>&1 || fail "run: $(cat "$T/split.out")"
+[ "$(tr '\n' ' ' < "$LOG")" = "a b " ] || fail "ciLocal.gates did not override: $(cat "$LOG")"
+: > "$LOG"
+echo "{\"scripts\":{\"ci:local\":\"echo x >> $LOG || true; echo y >> $LOG\"}}" > package.json
+git commit -qam unsplit
+"$BIN" run >"$T/split.out" 2>&1 || fail "run: $(cat "$T/split.out")"
+grep -q "ci-local: gate ci:local" "$T/split.out" || fail "unsplit script should be one gate"
+echo "ok: split gates"
