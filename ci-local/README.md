@@ -54,7 +54,15 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 
 No credential, no URL, no answer, two steps or an error: no step, the run goes on, and nothing fails.
 
-Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs ci-local/split-gates.test.mjs`.
+## Reporting the start and each gate (ci-run-tracking-1 3.3)
+
+With `CI_SERVICE_URL` and a key set, `run-report.mjs` tells node-service-ci how the run goes, so the run shows up while it runs:
+
+- **Start:** before the run waits for a slot, `POST /v1/runs` with a `ci-report/v2`: state `queued`, the resolved steps, every gate `pending`. The returned `id` (and `number`) are kept in `.git/ci-local/run.json` (`CI_LOCAL_RUN_FILE`).
+- **Each gate:** `PATCH /v1/runs/:id/gates` with `running` when it starts, then `passed` or `failed` with its start and duration. The first patch moves the run from `queued` to `running`. Gates after a failed one are left `pending` here; the final report (3.4) settles them.
+- Best effort, like the upload: nothing is posted without the URL and a key, and an error, refusal or slow answer (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored.
+
+Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs ci-local/split-gates.test.mjs ci-local/run-report.test.mjs`.
 
 ## Repos without a `ci:local` script
 
