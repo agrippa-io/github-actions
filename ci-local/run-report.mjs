@@ -4,6 +4,11 @@
 //   node run-report.mjs start <dir> <repo> <sha> <state> <startedAt> <host> <branch>
 //       POST /v1/runs: a ci-report/v2 with the run's steps, every gate `pending` and `state`
 //       (`queued` while it waits for a slot). Keeps { id, number } in $CI_LOCAL_RUN_FILE.
+//   node run-report.mjs line
+//       Prints `ci-local: run <n> for <epic> <item>: <portal url>` for the run `start` kept (3.5);
+//       the URL needs CI_PORTAL_URL, else only the number.
+//   node run-report.mjs attest
+//       Prints the attestation's extra JSON fields (`,"runNumber":n,"runUrl":"..."`), or nothing.
 //   node run-report.mjs gate <name> <state> [startedAt] [durationMs]
 //       PATCH /v1/runs/:id/gates for the run `start` kept.
 //
@@ -41,6 +46,33 @@ const call = async (env, fetchImpl, method, path, body) => {
   return res.json().catch(() => ({}))
 }
 
+/** The run's page in the portal, or undefined without CI_PORTAL_URL or a number. */
+export const runUrl = (run, env = process.env) => {
+  const base = env.CI_PORTAL_URL?.trim().replace(/\/$/, '')
+  if (!base || !run || run.number === undefined || !run.repo) return undefined
+  return `${base}/projects/${encodeURIComponent(run.repo.split('/').pop())}/ci/runs/${run.number}`
+}
+
+/** `ci-local: run 4127 for merge-graph-1 6.7: <url>`; undefined when the run has no number. */
+export const runLine = (run, env = process.env) => {
+  if (!run || run.number === undefined) return undefined
+  const steps = (run.steps ?? []).map((s) => `${s.epic} ${s.item}`).join(', ')
+  const url = runUrl(run, env)
+  return `ci-local: run ${run.number}${steps ? ` for ${steps}` : ''}${url ? `: ${url}` : ''}`
+}
+
+const readRun = (env) => {
+  try { return JSON.parse(readFileSync(env.CI_LOCAL_RUN_FILE, 'utf8')) } catch { return undefined }
+}
+
+/** The extra fields of the attestation: `,"runNumber":4127,"runUrl":"..."` (JSON), or ''. */
+export const attestFields = (env = process.env) => {
+  const run = readRun(env)
+  if (!run || run.number === undefined) return ''
+  const url = runUrl(run, env)
+  return `,"runNumber":${JSON.stringify(run.number)}${url ? `,"runUrl":${JSON.stringify(url)}` : ''}`
+}
+
 /** POST the start of a run. Returns { id, number } (kept in CI_LOCAL_RUN_FILE) or undefined. */
 export const startRun = async ({ dir, repo, sha, state, startedAt, host, branch }, env = process.env, fetchImpl = fetch) => {
   if (!env.CI_SERVICE_URL) return undefined
@@ -62,11 +94,13 @@ export const startRun = async ({ dir, repo, sha, state, startedAt, host, branch 
     }
     const data = await call(env, fetchImpl, 'POST', '/v1/runs', body)
     if (!data || typeof data.id !== 'string') return undefined
-    const run = { id: data.id, ...(data.number !== undefined ? { number: data.number } : {}) }
+    const run = { id: data.id, ...(data.number !== undefined ? { number: data.number } : {}), repo, ...(steps.length ? { steps } : {}) }
     if (env.CI_LOCAL_RUN_FILE) {
       mkdirSync(dirname(env.CI_LOCAL_RUN_FILE), { recursive: true })
       writeFileSync(env.CI_LOCAL_RUN_FILE, JSON.stringify(run))
     }
+    const line = runLine(run, env)
+    if (line) console.log(line)
     return run
   } catch (e) {
     console.error(`ci-local: run start not reported: ${e.message}`)
@@ -96,6 +130,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (cmd === 'start') {
       const [dir, repo, sha, state, startedAt, host, branch] = a
       await startRun({ dir, repo, sha, state, startedAt, host, branch })
+    } else if (cmd === 'line') {
+      const line = runLine(readRun(process.env))
+      if (line) console.log(line)
+    } else if (cmd === 'attest') {
+      process.stdout.write(attestFields())
     } else if (cmd === 'gate') {
       const [name, state, startedAt, durationMs] = a
       await reportGate({ name, state, startedAt, durationMs })
