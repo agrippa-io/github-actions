@@ -141,12 +141,24 @@ list_gates() {
   node "$(dirname "$self")/split-gates.mjs" . 2>/dev/null
 }
 
+# Tell node-service-ci how the run goes (ci-run-tracking-1 3.3): run-report.mjs does nothing without
+# CI_SERVICE_URL, and whatever goes wrong there is printed and ignored: it never fails a run.
+run_report() {
+  [ -n "${CI_SERVICE_URL:-}" ] || return 0
+  local self
+  self=$(node -e 'process.stdout.write(require("fs").realpathSync(process.argv[1]))' "$0" 2>/dev/null) || return 0
+  node "$(dirname "$self")/run-report.mjs" "$@" || true
+}
+now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
 run_gates() {
-  local gates name cmd rc
+  local gates name cmd rc g_start g_iso
   if gates=$(list_gates) && [ -n "$gates" ]; then
     while IFS=$'\t' read -r name cmd <&3; do
       [ -n "$cmd" ] || continue
       echo "ci-local: gate $name"
+      g_start=$(date +%s); g_iso=$(now_iso)
+      run_report gate "$name" running "$g_iso"
       if [ "$cmd" = "npm run ci:local" ]; then
         npm run ci:local && rc=0 || rc=$?
       else
@@ -154,9 +166,11 @@ run_gates() {
         PATH="$PWD/node_modules/.bin:$PATH" bash -c "$cmd" && rc=0 || rc=$?
       fi
       if [ "$rc" != 0 ]; then
+        run_report gate "$name" failed "$g_iso" $((($(date +%s) - g_start) * 1000))
         echo "ci-local: gate $name failed ($rc)" >&2
         return "$rc"
       fi
+      run_report gate "$name" passed "$g_iso" $((($(date +%s) - g_start) * 1000))
     done 3<<< "$gates"
     return 0
   elif [ -f package.json ] && node -e 'process.exit(require("./package.json").scripts?.["ci:local"] ? 0 : 1)' 2>/dev/null; then
@@ -287,6 +301,10 @@ cmd_run() {
   else
     # shellcheck disable=SC2064
     trap "queue_leave; rm -f '$(pid_file)'" EXIT
+    # the run is posted as queued before it waits for a slot, with its steps and pending gates
+    CI_LOCAL_RUN_FILE="$(run_dir)/run.json"; export CI_LOCAL_RUN_FILE
+    rm -f "$CI_LOCAL_RUN_FILE"
+    run_report start "$PWD" "$(repo_slug)" "$sha" queued "$started" "$(hostname -s)" "$(git symbolic-ref --quiet --short HEAD || true)"
     queue_enter
     [ ! -f "$(stop_file)" ] || die "interrupted by ci-local stop (not a gate failure): $sha"
     [ "$(git rev-parse HEAD)" = "$sha" ] || die "HEAD moved while waiting for a slot: run again"
