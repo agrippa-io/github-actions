@@ -43,7 +43,17 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 - A `reports/ui-run.json` in the worktree (a UI test run) is posted too, with its media from `reports/ui-media/` through presigned URLs; see `ci/actions/ci-report/README.md`.
 - Docs-only runs have no checks and are not uploaded.
 
-Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs`.
+## Which step a run is for (ci-run-tracking-1 3.2)
+
+`resolve-steps.mjs` (`node resolve-steps.mjs <repo> <branch>` prints a JSON array of `{ epic, item }`) answers in this order:
+
+1. `CI_LOCAL_STEPS=epic:item,epic:item`, a batch (D2).
+2. `CI_LOCAL_EPIC` + `CI_LOCAL_ITEM` (the runner and step sessions set them).
+3. The tracker: `GET $EPIC_TRACKER_URL/v1/steps?repo=&branch=` with `EPIC_SESSION_TOKEN`, else `EPIC_TRACKER_API_KEY[_FILE]` swapped at `EPIC_AUTH_URL`. An `epic login` keychain credential is not read.
+
+No credential, no URL, no answer, two steps or an error: no step, the run goes on, and nothing fails.
+
+Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs`.
 
 ## Repos without a `ci:local` script
 
