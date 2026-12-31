@@ -217,6 +217,9 @@ up() {
     MONGO_URL="mongodb://localhost:$MONGO_PORT/auth-pii" KAFKA_BROKERS=localhost:1
     SESSION_SECRET=contract-session-secret-not-for-prod OIDC_ISSUER="$ISSUER" OIDC_AUDIENCE="$AUDIENCE"
     RATE_LIMIT_MAX=100000 OTEL_EXPORTER_OTLP_ENDPOINT=
+    # This stack proves sign-up (it signs up a fixture): open for itself. The
+    # default is closed (go-public-1 D2).
+    PUBLIC_SIGNUP=open
   )
   (cd "$AUTH_DIR" && DATABASE_URL="$pg/auth" npm run -s db:migrate)
   # The platform's system policies and roles (src/db/seed): auth doesn't seed
