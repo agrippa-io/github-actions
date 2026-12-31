@@ -62,6 +62,10 @@ With `CI_SERVICE_URL` and a key set, `run-report.mjs` tells node-service-ci how 
 - **Each gate:** `PATCH /v1/runs/:id/gates` with `running` when it starts, then `passed` or `failed` with its start and duration. The first patch moves the run from `queued` to `running`. Gates after a failed one are left `pending` here; the final report (3.4) settles them.
 - Best effort, like the upload: nothing is posted without the URL and a key, and an error, refusal or slow answer (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored.
 
+## The run's number and page (ci-run-tracking-1 3.5)
+
+When the service answers with a number, `ci-local` prints `ci-local: run 4127 for merge-graph-1 6.7: <url>` at the start and again before the end (the steps part is left out when none was resolved). The URL is `$CI_PORTAL_URL/projects/<repo>/ci/runs/<number>`; with `CI_PORTAL_URL` unset only the number is printed. The attestation gets `runNumber` and `runUrl` (when the portal URL is set). No service, no key or no number: nothing is printed or written.
+
 Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs ci-local/split-gates.test.mjs ci-local/run-report.test.mjs`.
 
 ## Repos without a `ci:local` script

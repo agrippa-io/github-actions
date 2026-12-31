@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { startRun, reportGate } from './run-report.mjs'
+import { startRun, reportGate, runLine, runUrl, attestFields } from './run-report.mjs'
 
 const repo = () => {
   const d = mkdtempSync(join(tmpdir(), 'rr-'))
@@ -31,8 +31,9 @@ test('start posts a queued v2 run with the steps and every gate pending, and kee
   const f = fake({ POST: { status: 201, json: { id: 'u1', number: 7 } } })
   const e = env()
   const run = await startRun({ dir: d, repo: 'o/r', sha, state: 'queued', startedAt: '2026-01-01T00:00:00Z', host: 'box', branch: 'b' }, e, f.fetchImpl)
-  assert.deepEqual(run, { id: 'u1', number: 7 })
-  assert.deepEqual(JSON.parse(readFileSync(e.CI_LOCAL_RUN_FILE, 'utf8')), { id: 'u1', number: 7 })
+  const kept = { id: 'u1', number: 7, repo: 'o/r', steps: [{ epic: 'e1', item: '3.3' }] }
+  assert.deepEqual(run, kept)
+  assert.deepEqual(JSON.parse(readFileSync(e.CI_LOCAL_RUN_FILE, 'utf8')), kept)
   const [c] = f.calls
   assert.equal(c.url, 'http://ci/v1/runs')
   assert.equal(c.auth, 'Bearer sak_x')
@@ -70,4 +71,26 @@ test('a refusal or a service that is down is printed and ignored', async () => {
   assert.equal(existsSync(e.CI_LOCAL_RUN_FILE), false)
   writeFileSync(e.CI_LOCAL_RUN_FILE, JSON.stringify({ id: 'u1' }))
   assert.equal(await reportGate({ name: 'x', state: 'running' }, e, async () => { throw new Error('down') }), false)
+})
+
+test('the run line has the number, the steps and the portal URL; without a portal only the number', () => {
+  const run = { id: 'u', number: 4127, repo: 'agrippa-io/agrippa-stack', steps: [{ epic: 'merge-graph-1', item: '6.7' }] }
+  assert.equal(runLine(run, { CI_PORTAL_URL: 'http://localhost:4501/' }), 'ci-local: run 4127 for merge-graph-1 6.7: http://localhost:4501/projects/agrippa-stack/ci/runs/4127')
+  assert.equal(runLine(run, {}), 'ci-local: run 4127 for merge-graph-1 6.7')
+  assert.equal(runLine({ id: 'u', number: 3, repo: 'o/r' }, {}), 'ci-local: run 3')
+  assert.equal(runLine({ id: 'u' }, {}), undefined)
+  assert.equal(runUrl({ number: 1 }, { CI_PORTAL_URL: 'http://p' }), undefined)
+})
+
+test('start prints the line and the attestation fields carry number and URL', async () => {
+  const { d, sha } = repo()
+  const f = fake({ POST: { status: 201, json: { id: 'u1', number: 7 } } })
+  const e = env({ CI_PORTAL_URL: 'http://p' })
+  const logs = []
+  const orig = console.log
+  console.log = (m) => logs.push(m)
+  try { await startRun({ dir: d, repo: 'o/r', sha, state: 'queued', startedAt: 'x', host: 'h', branch: 'b' }, e, f.fetchImpl) } finally { console.log = orig }
+  assert.deepEqual(logs, ['ci-local: run 7 for e1 3.3: http://p/projects/r/ci/runs/7'])
+  assert.equal(attestFields(e), ',"runNumber":7,"runUrl":"http://p/projects/r/ci/runs/7"')
+  assert.equal(attestFields({ CI_LOCAL_RUN_FILE: e.CI_LOCAL_RUN_FILE }), ',"runNumber":7')
 })
