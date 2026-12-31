@@ -61,10 +61,6 @@ export const runLine = (run, env = process.env) => {
   return `ci-local: run ${run.number}${steps ? ` for ${steps}` : ''}${url ? `: ${url}` : ''}`
 }
 
-const readRun = (env) => {
-  try { return JSON.parse(readFileSync(env.CI_LOCAL_RUN_FILE, 'utf8')) } catch { return undefined }
-}
-
 /** The extra fields of the attestation: `,"runNumber":4127,"runUrl":"..."` (JSON), or ''. */
 export const attestFields = (env = process.env) => {
   const run = readRun(env)
@@ -94,7 +90,7 @@ export const startRun = async ({ dir, repo, sha, state, startedAt, host, branch 
     }
     const data = await call(env, fetchImpl, 'POST', '/v1/runs', body)
     if (!data || typeof data.id !== 'string') return undefined
-    const run = { id: data.id, ...(data.number !== undefined ? { number: data.number } : {}), repo, ...(steps.length ? { steps } : {}) }
+    const run = { id: data.id, ...(data.number !== undefined ? { number: data.number } : {}), repo, ...(steps.length ? { steps } : {}), gates: body.gates }
     if (env.CI_LOCAL_RUN_FILE) {
       mkdirSync(dirname(env.CI_LOCAL_RUN_FILE), { recursive: true })
       writeFileSync(env.CI_LOCAL_RUN_FILE, JSON.stringify(run))
@@ -108,6 +104,23 @@ export const startRun = async ({ dir, repo, sha, state, startedAt, host, branch 
   }
 }
 
+/** The run `startRun` kept in CI_LOCAL_RUN_FILE: { id, number?, steps, gates }, or undefined. */
+export const readRun = (env = process.env) => {
+  const file = env.CI_LOCAL_RUN_FILE
+  if (!file || !existsSync(file)) return undefined
+  try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return undefined }
+}
+
+/** Remember a gate's state in the kept run, so the final report (3.4) carries every gate. */
+const keepGate = (env, gate) => {
+  const run = readRun(env)
+  if (!run) return
+  const gates = Array.isArray(run.gates) ? run.gates : []
+  const i = gates.findIndex((g) => g.name === gate.name)
+  if (i >= 0) gates[i] = gate; else gates.push(gate)
+  try { writeFileSync(env.CI_LOCAL_RUN_FILE, JSON.stringify({ ...run, gates })) } catch { /* best effort */ }
+}
+
 /** PATCH one gate's state on the run `startRun` kept. */
 export const reportGate = async ({ name, state, startedAt, durationMs }, env = process.env, fetchImpl = fetch) => {
   const file = env.CI_LOCAL_RUN_FILE
@@ -116,6 +129,7 @@ export const reportGate = async ({ name, state, startedAt, durationMs }, env = p
     const { id } = JSON.parse(readFileSync(file, 'utf8'))
     if (!id) return false
     const gate = { name, state, ...(startedAt ? { startedAt } : {}), ...(durationMs !== undefined && durationMs !== '' ? { durationMs: Number(durationMs) } : {}) }
+    keepGate(env, gate)
     await call(env, fetchImpl, 'PATCH', `/v1/runs/${encodeURIComponent(id)}/gates`, gate)
     return true
   } catch (e) {

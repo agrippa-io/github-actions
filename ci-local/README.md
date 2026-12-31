@@ -60,6 +60,8 @@ With `CI_SERVICE_URL` and a key set, `run-report.mjs` tells node-service-ci how 
 
 - **Start:** before the run waits for a slot, `POST /v1/runs` with a `ci-report/v2`: state `queued`, the resolved steps, every gate `pending`. The returned `id` (and `number`) are kept in `.git/ci-local/run.json` (`CI_LOCAL_RUN_FILE`).
 - **Each gate:** `PATCH /v1/runs/:id/gates` with `running` when it starts, then `passed` or `failed` with its start and duration. The first patch moves the run from `queued` to `running`. Gates after a failed one are left `pending` here; the final report (3.4) settles them.
+- **End:** the final report is a `ci-report/v2` posted to `/v1/runs` with the same `startedAt` (so it completes the started run): `state` `passed` or `failed`, the steps and every gate with its last state. A gate that never ran is `skipped` after a failure. `ci-local stop` (or ^C) ends the run `cancelled`, the service's name for a stopped run: its unfinished gates are `cancelled` too, and no attestation is written. Without a started run (the start was not posted) the v1 report goes as before.
+- **Budget:** every post (start, gate, final) has its own 10 s (`CI_SERVICE_TIMEOUT_MS`); a failure is printed and ignored.
 - Best effort, like the upload: nothing is posted without the URL and a key, and an error, refusal or slow answer (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored.
 
 ## The run's number and page (ci-run-tracking-1 3.5)
@@ -79,5 +81,5 @@ shellcheck) are the developer's own; the script names the missing one and exits.
 
 Use `ci-local stop` from the checkout that started the run. It reads `<git-dir>/ci-local/running.pid` (one per worktree),
 ends that process and its descendants (gates, npm, test workers) and the run reports `interrupted` instead of
-`gates failed`, uploads nothing and writes no attestation. Never `pkill -f ci-local` or `pkill -f ci:local`: it ends every
+`gates failed`, posts the run as `cancelled` (when `CI_SERVICE_URL` is set) and writes no attestation. Never `pkill -f ci-local` or `pkill -f ci:local`: it ends every
 other session's run on the machine too, deletes their clean copies mid-test and makes their pushes fail.

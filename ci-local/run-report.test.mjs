@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { startRun, reportGate, runLine, runUrl, attestFields } from './run-report.mjs'
+import { startRun, reportGate, runLine, runUrl, attestFields, readRun } from './run-report.mjs'
 
 const repo = () => {
   const d = mkdtempSync(join(tmpdir(), 'rr-'))
@@ -31,7 +31,7 @@ test('start posts a queued v2 run with the steps and every gate pending, and kee
   const f = fake({ POST: { status: 201, json: { id: 'u1', number: 7 } } })
   const e = env()
   const run = await startRun({ dir: d, repo: 'o/r', sha, state: 'queued', startedAt: '2026-01-01T00:00:00Z', host: 'box', branch: 'b' }, e, f.fetchImpl)
-  const kept = { id: 'u1', number: 7, repo: 'o/r', steps: [{ epic: 'e1', item: '3.3' }] }
+  const kept = { id: 'u1', number: 7, repo: 'o/r', steps: [{ epic: 'e1', item: '3.3' }], gates: [{ name: 'lint', state: 'pending' }, { name: 'test', state: 'pending' }] }
   assert.deepEqual(run, kept)
   assert.deepEqual(JSON.parse(readFileSync(e.CI_LOCAL_RUN_FILE, 'utf8')), kept)
   const [c] = f.calls
@@ -93,4 +93,14 @@ test('start prints the line and the attestation fields carry number and URL', as
   assert.deepEqual(logs, ['ci-local: run 7 for e1 3.3: http://p/projects/r/ci/runs/7'])
   assert.equal(attestFields(e), ',"runNumber":7,"runUrl":"http://p/projects/r/ci/runs/7"')
   assert.equal(attestFields({ CI_LOCAL_RUN_FILE: e.CI_LOCAL_RUN_FILE }), ',"runNumber":7')
+})
+
+test('a gate result is kept in the run file for the final report', async () => {
+  const f = fake()
+  const e = env()
+  writeFileSync(e.CI_LOCAL_RUN_FILE, JSON.stringify({ id: 'u1', steps: [], gates: [{ name: 'lint', state: 'pending' }, { name: 'test', state: 'pending' }] }))
+  await reportGate({ name: 'lint', state: 'passed', startedAt: 't', durationMs: '5' }, e, f.fetchImpl)
+  const run = readRun(e)
+  assert.deepEqual(run.gates[0], { name: 'lint', state: 'passed', startedAt: 't', durationMs: 5 })
+  assert.equal(run.gates[1].state, 'pending')
 })
