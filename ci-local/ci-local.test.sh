@@ -368,3 +368,13 @@ wait $RUN2 && fail "stopped run should fail"
 grep -q '^POST /v1/runs .*"schema":"ci-report/v2".*"state":"cancelled".*"gates":\[{"name":"ci:local","state":"cancelled"' "$T/posts.log" || fail "stopped run not posted as cancelled: $(cat "$T/posts.log")"
 kill "$SRV" 2>/dev/null || true
 echo "ok: run and gate reports"
+
+# 7.3: CI_SERVICE_URL and CI_SERVICE_KEY_FILE come from ~/.ci-local/env (CI_LOCAL_ENV_FILE); the environment wins
+printf '# c\nCI_SERVICE_URL=http://127.0.0.1:1\nexport CI_SERVICE_KEY_FILE="/k/key"\nOTHER=x\n' > "$T/envfile"
+echo "{\"scripts\":{\"ci:local\":\"echo \\\"\$CI_SERVICE_URL|\$CI_SERVICE_KEY_FILE|\${OTHER:-}\\\" > $T/envseen.txt\"}}" > package.json
+git commit -qam envfile
+env -u CI_SERVICE_URL -u CI_SERVICE_KEY_FILE CI_LOCAL_ENV_FILE="$T/envfile" "$BIN" run >/dev/null 2>&1 || true
+grep -q '^http://127.0.0.1:1|/k/key|$' "$T/envseen.txt" || fail "env file not read: $(cat "$T/envseen.txt" 2>&1)"
+env -u CI_SERVICE_KEY_FILE CI_SERVICE_URL=http://set:2 CI_LOCAL_ENV_FILE="$T/envfile" "$BIN" run >/dev/null 2>&1 || true
+grep -q '^http://set:2|' "$T/envseen.txt" || fail "set variable should win: $(cat "$T/envseen.txt")"
+echo "ok: env file"

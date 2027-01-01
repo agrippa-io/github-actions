@@ -9,6 +9,24 @@ set -euo pipefail
 # shellcheck disable=SC2046 # one variable name per word is what unset needs
 unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
 
+# Machine defaults for the run upload (ci-run-tracking-1 7.3): KEY=VALUE lines in
+# ~/.ci-local/env (CI_LOCAL_ENV_FILE), read as data, never run. Only CI_SERVICE_* keys are taken,
+# and one already set in the environment wins. Blank lines and # comments are skipped.
+load_env_file() {
+  local f="${CI_LOCAL_ENV_FILE:-$HOME/.ci-local/env}" line k v
+  [ -f "$f" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in ''|'#'*) continue ;; esac
+    line="${line#export }"
+    k="${line%%=*}"; v="${line#*=}"
+    case "$k" in CI_SERVICE_URL|CI_SERVICE_KEY|CI_SERVICE_KEY_FILE|CI_SERVICE_TIMEOUT_MS) ;; *) continue ;; esac
+    v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done < "$f"
+}
+load_env_file
+
 CONTEXT="${CI_LOCAL_CONTEXT:-ci-ok}"
 WAIT_SECONDS="${CI_LOCAL_WAIT:-60}"
 
