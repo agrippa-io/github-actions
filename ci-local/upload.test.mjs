@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { upload, buildReport } from './upload.mjs'
+import { upload, buildReport, toV2 } from './upload.mjs'
 
 const fx = join(dirname(fileURLToPath(import.meta.url)), '../ci/actions/ci-report/test/fixtures')
 

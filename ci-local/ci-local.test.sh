@@ -352,9 +352,19 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/port.txt" ] && break; sleep 0.3; done
 echo '{"scripts":{"ci:local":"echo one && echo two"}}' > package.json
 git commit -qam report
 CI_SERVICE_URL="http://127.0.0.1:$(cat "$T/port.txt")" CI_SERVICE_KEY=k CI_LOCAL_EPIC=ep CI_LOCAL_ITEM=3.3 "$BIN" run >"$T/report.out" 2>&1 || { kill "$SRV"; fail "run: $(cat "$T/report.out")"; }
-kill "$SRV" 2>/dev/null || true
+grep -q '^POST /v1/runs .*"schema":"ci-report/v2".*"state":"passed".*"gates":\[{"name":"echo","state":"passed".*{"name":"echo#2","state":"passed"' "$T/posts.log" || fail "final v2 report not posted: $(cat "$T/posts.log")"
 grep -q '^POST /v1/runs .*"state":"queued".*"steps":\[{"epic":"ep","item":"3.3"}\].*"gates":\[{"name":"echo","state":"pending"}' "$T/posts.log" || fail "queued start not posted: $(cat "$T/posts.log")"
 grep -q '^PATCH /v1/runs/run-1/gates {"name":"echo","state":"running"' "$T/posts.log" || fail "gate start not posted"
 grep -q '^PATCH /v1/runs/run-1/gates {"name":"echo","state":"passed"' "$T/posts.log" || fail "first gate's result not posted: $(cat "$T/posts.log")"
 grep -q '^PATCH /v1/runs/run-1/gates {"name":"echo#2","state":"passed"' "$T/posts.log" || fail "second gate's result not posted: $(cat "$T/posts.log")"
+# 3.4: a stopped run posts cancelled, its unfinished gate cancelled too
+echo '{"scripts":{"ci:local":"sleep 30"}}' > package.json
+git commit -qam slowreport
+: > "$T/posts.log"
+CI_SERVICE_URL="http://127.0.0.1:$(cat "$T/port.txt")" CI_SERVICE_KEY=k "$BIN" run >"$T/stop2.out" 2>&1 & RUN2=$!
+for _ in $(seq 40); do grep -q '"state":"running"' "$T/posts.log" && break; sleep 0.25; done
+"$BIN" stop >/dev/null
+wait $RUN2 && fail "stopped run should fail"
+grep -q '^POST /v1/runs .*"schema":"ci-report/v2".*"state":"cancelled".*"gates":\[{"name":"ci:local","state":"cancelled"' "$T/posts.log" || fail "stopped run not posted as cancelled: $(cat "$T/posts.log")"
+kill "$SRV" 2>/dev/null || true
 echo "ok: run and gate reports"
