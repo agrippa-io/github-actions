@@ -365,6 +365,6 @@ CI_SERVICE_URL="http://127.0.0.1:$(cat "$T/port.txt")" CI_SERVICE_KEY=k "$BIN" r
 for _ in $(seq 40); do grep -q '"state":"running"' "$T/posts.log" && break; sleep 0.25; done
 "$BIN" stop >/dev/null
 wait $RUN2 && fail "stopped run should fail"
-grep -q '^POST /v1/runs .*"schema":"ci-report/v2".*"state":"cancelled".*"gates":\[{"name":"sleep","state":"cancelled"' "$T/posts.log" || fail "stopped run not posted as cancelled: $(cat "$T/posts.log")"
+grep -q '^POST /v1/runs .*"schema":"ci-report/v2".*"state":"cancelled".*"gates":\[{"name":"ci:local","state":"cancelled"' "$T/posts.log" || fail "stopped run not posted as cancelled: $(cat "$T/posts.log")"
 kill "$SRV" 2>/dev/null || true
 echo "ok: run and gate reports"
