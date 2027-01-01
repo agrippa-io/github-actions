@@ -7,6 +7,9 @@ export CI_LOCAL_MD_LINT=skip
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export CI_LOCAL_SKIP_INSTALL=1 CI_LOCAL_BASE=main GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t CI_LOCAL_SKIP_GITLEAKS=1
 export CI_LOCAL_QUEUE_DIR="$T/queue" # never the real queue of this machine
+# never the real ~/.ci-local/env: it names the live CI service, and the fake runs below would post there
+export CI_LOCAL_ENV_FILE="$T/empty-env"; : > "$CI_LOCAL_ENV_FILE"
+unset CI_SERVICE_URL CI_SERVICE_KEY CI_SERVICE_KEY_FILE
 fail() { echo "FAIL: $*"; exit 1; }
 
 git init -q --bare -b main "$T/origin.git"
