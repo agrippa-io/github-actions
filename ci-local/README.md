@@ -40,6 +40,7 @@ repo, sha, commit, `host`, `startedAt`/`finishedAt` (the duration), status, the 
 
 - Set `CI_SERVICE_URL` (e.g. `http://localhost:4470`) and `CI_SERVICE_KEY` (a `sak_` key with `ci:write`) or `CI_SERVICE_KEY_FILE`. Unset URL: no upload.
 - `CI_REPORT_SUITE` (`unit`, `integration`, `e2e`, `load` or `other`) is sent as the run's `suite`; unset or invalid, the service derives it from the job name.
+- **Machine defaults:** `CI_SERVICE_URL`, `CI_SERVICE_KEY`, `CI_SERVICE_KEY_FILE` and `CI_SERVICE_TIMEOUT_MS` are also read from `~/.ci-local/env` (`CI_LOCAL_ENV_FILE`), `KEY=VALUE` lines, read as data and never run. A variable already set in the environment wins. `deploy/scripts/epic-runner.sh` reads the same file and passes them on to the runner.
 - **Best effort:** no key, no `node`, service down, HTTP error or a 10 s timeout (`CI_SERVICE_TIMEOUT_MS`) is printed and ignored; it never fails `run` or the push. Re-posting is safe (idempotent on repo, sha, source, job, attempt).
 - A `reports/ui-run.json` in the worktree (a UI test run) is posted too, with its media from `reports/ui-media/` through presigned URLs; see `ci/actions/ci-report/README.md`.
 - Docs-only runs have no checks and are not uploaded.
