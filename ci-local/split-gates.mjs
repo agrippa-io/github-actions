@@ -61,7 +61,31 @@ export function gateName(cmd) {
       if (w[i]) return w[i]
     }
   }
+  // `npx eslint .`, `npm exec -- vitest run`, `pnpm exec tsc`: the tool, not the runner
+  const tool = runnerTool(w)
+  if (tool) return tool
   return w[0] ?? cmd
+}
+
+const RUNNER_FLAGS_WITH_VALUE = /^(--package|-p|--prefix|-w|--workspace|-C|--call|-c)$/
+
+/** The tool an `npx` / `npm exec` / `pnpm exec|dlx` / `yarn dlx` / `bunx` command runs, else null. */
+function runnerTool(w) {
+  let i = 1
+  if (w[0] === 'npx' || w[0] === 'pnpx' || w[0] === 'bunx') i = 1
+  else if ((w[0] === 'npm' || w[0] === 'pnpm') && ['exec', 'x', 'dlx'].includes(w[1])) i = 2
+  else if (w[0] === 'yarn' && w[1] === 'dlx') i = 2
+  else return null
+  while (i < w.length) {
+    if (w[i] === '--') { i++; break }
+    if (!w[i].startsWith('-')) break
+    i += RUNNER_FLAGS_WITH_VALUE.test(w[i]) ? 2 : 1
+  }
+  const t = w[i]
+  if (!t) return null
+  // drop a scope and a version: `@scope/tool@1` -> `tool`
+  const name = t.replace(/^@[^/]+\//, '').replace(/@[^@/]*$/, '')
+  return name || null
 }
 
 function nameAll(gates) {
