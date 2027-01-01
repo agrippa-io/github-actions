@@ -33,6 +33,22 @@ test('names: npm run, --prefix, flags, first word, env assignments', () => {
   assert.equal(gateName('npm ci'), 'npm')
 })
 
+test('names: the tool behind npx and the other runners', () => {
+  assert.equal(gateName('npx eslint .'), 'eslint')
+  assert.equal(gateName('npx vitest run --coverage'), 'vitest')
+  assert.equal(gateName('npx --no-install tsc -b'), 'tsc')
+  assert.equal(gateName('npx -y @scope/tool@1.2 x'), 'tool')
+  assert.equal(gateName('npx -p typescript tsc'), 'tsc')
+  assert.equal(gateName('npm exec -- playwright test'), 'playwright')
+  assert.equal(gateName('pnpm exec eslint .'), 'eslint')
+  assert.equal(gateName('CI=1 npx vitest'), 'vitest')
+  assert.equal(gateName('npx'), 'npx')
+})
+
+test('gatesOf: npx gates are named after the tool, twins still get #2', () => {
+  assert.deepEqual(gatesOf(repo({ scripts: { 'ci:local': 'npx eslint . && npx vitest run && npx vitest run --coverage' } })).map((g) => g.name), ['eslint', 'vitest', 'vitest#2'])
+})
+
 test('gatesOf: split, duplicate names, unsplit, override, none', () => {
   assert.deepEqual(gatesOf(repo({ scripts: { 'ci:local': 'npm run lint && npm run build && npm --prefix a run lint' } })), [
     { name: 'lint', run: 'npm run lint' },
