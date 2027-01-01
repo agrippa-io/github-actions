@@ -70,6 +70,10 @@ When the service answers with a number, `ci-local` prints `ci-local: run 4127 fo
 
 Tests: `bash ci-local/ci-local.test.sh`, `node --test ci-local/upload.test.mjs ci-local/resolve-steps.test.mjs ci-local/split-gates.test.mjs ci-local/run-report.test.mjs`.
 
+## Side by side with the unsplit script (ci-run-tracking-1 3.6)
+
+`ci-local/side-by-side.sh <repo-dir> [runs]` checks that the split run fails like `npm run ci:local`. It splits the repo's real script, builds a scratch repo with a stub per gate (same names, same `&&` structure), fails one gate per run with its own exit code (and one run passes), and runs both the unsplit script and the real `ci-local run`. Both must agree on pass or fail, the failing gate and its exit code. Checked 2026-12-31, 10 runs each, all identical: agrippa-stack (9 gates), node-service-gateway (6) and react-dev-portal (11). The real gates (Docker, Playwright) are not run: the runner is what is compared.
+
 ## Repos without a `ci:local` script
 
 When `package.json` is missing or has no `ci:local` script, `ci-local run` runs `bash ci-local.sh` from the
