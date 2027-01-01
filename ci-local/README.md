@@ -3,6 +3,8 @@
 Run a repo's CI gates on your machine and post the `ci-ok` commit status, so GitHub Actions
 does not have to (epic `ci-cost-1`). Needs `git`, `gh` (authenticated) and the repo's gates: a `ci:local` npm script, or a `ci-local.sh` at the repo root.
 
+Each run has a number, its epic step and its gate progress, shown on the step's page in the Epic Tracker and in the dev portal. Setting up this machine (`~/.ci-local/env`, the `ci.reporter` key) and troubleshooting: `docs/runbooks/ci-runs.md` in agrippa-stack.
+
 ```bash
 ci-local run          # fetch, refuse when behind base, run the gates in a clean worktree of HEAD
 ci-local post <sha>   # post commit status `ci-ok` (waits up to 60 s for the SHA to reach the remote)
