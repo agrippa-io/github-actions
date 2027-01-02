@@ -153,8 +153,13 @@ seed_fixture() {
   local jar="$STATE_DIR/fixture.cookies" user_id org
   FIXTURE_EMAIL="contract-admin-$(date +%s)@example.com"
   FIXTURE_PASSWORD="Contract-$(node -e 'process.stdout.write(require("crypto").randomBytes(12).toString("hex"))')-Aa1!"
+  # Sign-up must accept the current terms version (signup-1 1.6): read it from
+  # the service, so this keeps working when the version changes.
+  local terms
+  terms=$(curl -fsS "http://localhost:$AUTH_PORT/auth/terms" | json_field version)
   curl -fsS -o /dev/null -X POST "http://localhost:$AUTH_PORT/auth/signup/password" \
-    -H 'content-type: application/json' -d "{\"email\":\"$FIXTURE_EMAIL\",\"password\":\"$FIXTURE_PASSWORD\"}"
+    -H 'content-type: application/json' \
+    -d "{\"email\":\"$FIXTURE_EMAIL\",\"password\":\"$FIXTURE_PASSWORD\",\"termsVersion\":\"$terms\"}"
   user_id=$(curl -fsS -c "$jar" -X POST "http://localhost:$AUTH_PORT/auth/login/password" \
     -H 'content-type: application/json' -d "{\"email\":\"$FIXTURE_EMAIL\",\"password\":\"$FIXTURE_PASSWORD\"}" | json_field userId)
   # GET/POST /organizations check the `system.admin` policy, which the seed
